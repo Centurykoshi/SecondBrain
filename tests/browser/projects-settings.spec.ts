@@ -125,6 +125,7 @@ test("new projects are named in the list, without a separate Create form", async
   await button("New project").click();
   await expect(input).toBeFocused();
   await expect(input).toHaveValue("Untitled project");
+  await expect(input).toHaveCSS("box-shadow", "none");
   await expect(button("Save project")).toHaveCount(0);
   await expect(button("Create")).toHaveCount(0);
   await input.press("Escape");
