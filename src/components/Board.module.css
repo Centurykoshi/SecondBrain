@@ -1721,3 +1721,19 @@
   margin: 4px 8px 8px;
   line-height: 1.5;
 }
+
+/* Contextual photo inspector keeps labels and sliders readable without shrinking the canvas. */
+.board .panel.contextPanel.photoPanel {
+  width: min(248px, calc(100% - 20px));
+  align-items: stretch;
+  padding: 10px 10px 7px;
+  gap: 0;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+@media (max-width: 700px) {
+  .board .panel.contextPanel.photoPanel {
+    width: min(232px, calc(100% - 20px));
+    max-height: calc(100dvh - 210px - env(safe-area-inset-bottom, 0px));
+  }
+}

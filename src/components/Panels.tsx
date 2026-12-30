@@ -34,17 +34,13 @@ import {
   Bold,
   Italic,
   Underline,
-  FlipHorizontal,
-  FlipVertical,
   RotateCcw,
 } from "lucide-react";
 import {
   colors,
   isText,
-  natural,
   papers,
   type Shape,
-  type Photo,
   type Tool,
   type Style,
 } from "../editor/model";
@@ -55,6 +51,7 @@ import type { Editor } from "../editor/Editor";
 import s from "./Board.module.css";
 import { ShortcutDialog } from "./ShortcutDialog";
 import { PaperTrail } from "./PaperTrail";
+import { PhotoFields, PhotographInspector } from "./PhotoInspector";
 type Props = { e: Editor };
 function Toggle({
   label,
@@ -151,133 +148,6 @@ function Color({
     </label>
   );
 }
-function PhotoFields({
-  p,
-  change,
-}: {
-  p: Photo;
-  change: (p: Partial<Photo>) => void;
-}) {
-  return (
-    <>
-      <Choice
-        label="Attachment"
-        value={p.clip === "None" ? "None" : "Masking tape"}
-        options={["Masking tape", "None"] as const}
-        on={(clip) => change({ clip })}
-      />
-      {p.clip !== "None" && (
-        <Range
-          label="Tape size"
-          min={0.4}
-          max={2}
-          value={p.size}
-          on={(size) => change({ size })}
-        />
-      )}
-      <Toggle
-        label="Shadow"
-        value={p.shadow}
-        on={(shadow) => change({ shadow })}
-      />
-      <Toggle
-        label="Extra corner lift"
-        value={p.lift}
-        on={(lift) => change({ lift })}
-      />
-      <Toggle
-        label="Animate"
-        value={p.animate}
-        on={(animate) => change({ animate })}
-      />
-    </>
-  );
-}
-function Adjust({ e, item }: { e: Editor; item: Shape }) {
-  const p = item.photo!,
-    crop = p.crop;
-  return (
-    <>
-      <h3>Photograph</h3>
-      <PhotoFields p={p} change={(v) => e.photoChange(v)} />
-      <Range
-        label="Rotation"
-        min={-180}
-        max={180}
-        step={1}
-        value={(item.rotation * 180) / Math.PI}
-        on={(v) => e.change({ rotation: (v * Math.PI) / 180 }, "rotate")}
-      />
-      <Range
-        label="Opacity"
-        value={item.opacity}
-        on={(opacity) => e.change({ opacity }, "alpha")}
-      />
-      <div className={s.row}>
-        <button
-          aria-label="Flip horizontal"
-          title="Flip horizontal"
-          onClick={() => e.action("Flip X")}
-        >
-          <FlipHorizontal />
-        </button>
-        <button
-          aria-label="Flip vertical"
-          title="Flip vertical"
-          onClick={() => e.action("Flip Y")}
-        >
-          <FlipVertical />
-        </button>
-        <button
-          title="Reset photo"
-          aria-label="Reset photo"
-          onClick={() =>
-            e.change({
-              photo: natural,
-              rotation: 0,
-              opacity: 1,
-              flipX: false,
-              flipY: false,
-            })
-          }
-        >
-          <RotateCcw />
-        </button>
-      </div>
-      <div className={s.divider} />
-      <Range
-        label="Crop"
-        min={0.1}
-        value={crop.w}
-        on={(w) =>
-          e.photoChange({ crop: { x: (1 - w) / 2, y: (1 - w) / 2, w, h: w } })
-        }
-      />
-      {crop.w < 1 &&
-        (["x", "y"] as const).map((k) => (
-          <Range
-            key={k}
-            label={"Crop " + k.toUpperCase()}
-            max={1 - crop.w}
-            value={crop[k]}
-            on={(v) => e.photoChange({ crop: { ...crop, [k]: v } })}
-          />
-        ))}
-      {(
-        ["brightness", "contrast", "saturation", "grayscale", "blur"] as const
-      ).map((k) => (
-        <Range
-          key={k}
-          label={k[0].toUpperCase() + k.slice(1)}
-          max={k === "blur" ? 18 : k === "grayscale" ? 1 : 2}
-          value={p[k]}
-          on={(v) => e.photoChange({ [k]: v })}
-        />
-      ))}
-      <button onClick={() => e.exportImage("raw")}>Copy raw photo</button>
-    </>
-  );
-}
 export function hasStyleContext(e: Editor) {
   return e.ids.size > 0 || !["select", "hand", "story"].includes(e.state.tool);
 }
@@ -309,12 +179,13 @@ function Styles({ e }: Props) {
         s.panel +
         " " +
         s.contextPanel +
+        (item?.photo ? " " + s.photoPanel : "") +
         " " +
         (e.state.showStyles ? s.open + " " + s.manualPanel : "")
       }
     >
       {item?.photo ? (
-        <Adjust e={e} item={item} />
+        <PhotographInspector e={e} item={item} key={item.id} />
       ) : tool === "eraser" ? (
         <>
           <h3>Eraser</h3>
