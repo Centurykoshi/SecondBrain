@@ -92,18 +92,55 @@ export function WorkspaceSidebar({ e }: Props) {
   const [problem, report] = useState("");
   const [moving, setMoving] = useState("");
   const submitting = useRef(false);
+  const cancelledProject = useRef(false);
   const folderVersion = useRef(0);
   const projectInput = useRef<HTMLInputElement>(null);
   const paperInput = useRef<HTMLInputElement>(null);
   function beginProject(board = "") {
+    if (submitting.current) return;
+    if (creating) {
+      projectInput.current?.focus();
+      return;
+    }
+    const used = new Set(projects.map((f) => f.toLowerCase()));
+    let project = "Untitled project";
+    for (let i = 2; used.has(project.toLowerCase()); i++)
+      project = "Untitled project " + i;
+    cancelledProject.current = false;
     report("");
     setMoving(board);
     setPalette("");
     show("");
-    create(true);
+    create(project);
     setMode("browse");
     fold(false);
-    requestAnimationFrame(() => projectInput.current?.focus());
+    requestAnimationFrame(() => {
+      projectInput.current?.focus();
+      projectInput.current?.select();
+    });
+  }
+  function cancelProject() {
+    if (submitting.current) return;
+    cancelledProject.current = true;
+    create("");
+    setMoving("");
+    report("");
+  }
+  async function finishProject(value: string, useDefault = false) {
+    if (!creating || cancelledProject.current || submitting.current) return;
+    const project = value.trim() || (useDefault ? creating : "");
+    if (!project) {
+      report("Enter a project name.");
+      return;
+    }
+    const selected = all.find((b) => b.id === moving);
+    if (!(await saveFolder(project, "create"))) return;
+    create("");
+    setMoving("");
+    show("");
+    filter("");
+    hide((prev) => prev.filter((f) => f !== project));
+    if (selected) await change(selected, { project });
   }
   function submitEnter(ev: React.KeyboardEvent<HTMLInputElement>) {
     if (ev.key === "Enter" && !ev.nativeEvent.isComposing) {
@@ -116,7 +153,7 @@ export function WorkspaceSidebar({ e }: Props) {
   const [hidden, hide] = useState<string[]>([]);
   const [editing, edit] = useState("");
   const [options, show] = useState("");
-  const [creating, create] = useState(false);
+  const [creating, create] = useState("");
   const [target, setTarget] = useState("");
   const timer = useRef<number | undefined>(undefined);
   const [revision, refresh] = useState(0);
@@ -226,7 +263,7 @@ export function WorkspaceSidebar({ e }: Props) {
   }
   const make = (project = "") => {
     show("");
-    create(false);
+    create("");
     setPalette("");
     report("");
     setTarget(project);
@@ -370,7 +407,7 @@ export function WorkspaceSidebar({ e }: Props) {
               aria-expanded={open}
               onClick={() => {
                 clearTimeout(timer.current);
-                create(false);
+                create("");
                 show(open ? "" : b.id);
               }}
             >
@@ -489,7 +526,7 @@ export function WorkspaceSidebar({ e }: Props) {
             setPalette("");
             report("");
             ev.stopPropagation();
-            create(false);
+            cancelProject();
             show("");
             return;
           }
@@ -624,58 +661,47 @@ export function WorkspaceSidebar({ e }: Props) {
               </div>
               {problem && <p role="alert">{problem}</p>}
               {creating && (
-                <form
-                  className={s.newFile}
-                  onSubmit={async (ev) => {
-                    ev.preventDefault();
-                    const project = String(
-                      new FormData(ev.currentTarget).get("project"),
-                    ).trim();
-                    if (!project) {
-                      report("Enter a project name.");
-                      return;
-                    }
-                    if (!(await saveFolder(project, "create"))) return;
-                    const selected = all.find((b) => b.id === moving);
-                    create(false);
-                    show("");
-                    filter("");
-                    hide((prev) => prev.filter((f) => f !== project));
-                    if (selected) {
-                      setMode("browse");
-                      await change(selected, { project });
-                    } else make(project);
-                  }}
-                  data-organize=""
+                <div
+                  className={s.fileLine}
+                  data-active="true"
+                  data-project=""
                 >
-                  <input
-                    autoFocus
-                    maxLength={80}
-                    required
-                    ref={projectInput}
-                    onKeyDown={submitEnter}
-                    name="project"
-                    placeholder="Project name"
-                    aria-label="Project name"
-                  />
-                  <button
-                    type="submit"
-                    className={s.blue}
-                    aria-label="Save project"
-                  >
-                    Create
+                  <div className={s.projectNameDraft}>
+                    <FolderOpen className={s.folderIcon} />
+                    <input
+                      autoFocus
+                      maxLength={80}
+                      ref={projectInput}
+                      name="project"
+                      defaultValue={creating}
+                      aria-label="Project name"
+                      onFocus={(ev) => ev.currentTarget.select()}
+                      onKeyDown={(ev) => {
+                        if (ev.nativeEvent.isComposing) return;
+                        if (ev.key === "Enter") {
+                          ev.preventDefault();
+                          ev.stopPropagation();
+                          if (!ev.repeat)
+                            void finishProject(ev.currentTarget.value);
+                        } else if (ev.key === "Escape") {
+                          ev.preventDefault();
+                          ev.stopPropagation();
+                          cancelProject();
+                        }
+                      }}
+                      onBlur={(ev) =>
+                        void finishProject(ev.currentTarget.value, true)
+                      }
+                    />
+                    <small>0</small>
+                  </div>
+                  <button type="button" aria-label="Project color" disabled>
+                    <Palette />
                   </button>
-                  <button
-                    type="button"
-                    aria-label="Cancel project"
-                    onClick={() => {
-                      create(false);
-                      report("");
-                    }}
-                  >
-                    <X />
+                  <button type="button" aria-label="New paper" disabled>
+                    <Plus />
                   </button>
-                </form>
+                </div>
               )}
               {projects.map((f) => {
                 const members = items.filter((b) => b.project === f);

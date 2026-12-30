@@ -1223,6 +1223,32 @@
   margin-left: auto;
   color: var(--muted);
 }
+.projectNameDraft {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  gap: 8px;
+  align-items: center;
+  padding: 0 2px 0 9px;
+  height: 34px;
+}
+.board .sidebar .projectNameDraft input {
+  width: 100%;
+  min-width: 0;
+  flex: 1;
+  padding: 3px 0;
+  border: 0;
+  border-radius: 0;
+  user-select: text;
+}
+.board .sidebar .projectNameDraft input:focus-visible {
+  box-shadow: 0 1px 0 var(--muted);
+}
+@media (max-width: 819px) {
+  .projectNameDraft {
+    height: 38px;
+  }
+}
 .members {
   margin-left: 15px;
   padding-left: 3px;

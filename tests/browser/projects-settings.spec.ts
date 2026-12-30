@@ -8,7 +8,7 @@ test("organize papers without leaving the active one", async ({ page }) => {
   await button("Toggle sidebar").click();
   await button("New project").click();
   await page.getByLabel("Project name").fill("Film studies");
-  await button("Save project").click();
+  await page.getByLabel("Project name").press("Enter");
   await button("New paper in Film studies").click();
   await page.getByLabel("New board name").fill("Storyboard");
   await button("Create").click();
@@ -81,6 +81,7 @@ test("Enter creates a folder and papers, including custom folder tint", async ({
   await click("Toggle sidebar");
   await click("New project");
   await submit("Project name", "Illustration");
+  await click("New paper in Illustration");
   await expect(page.getByLabel("New board name")).toBeFocused();
   await submit("New board name", "Portrait");
   await expect(page.getByRole("button", { name: "Rename board" })).toHaveText(
@@ -112,4 +113,44 @@ test("Enter creates a folder and papers, including custom folder tint", async ({
   await page.reload();
   await click("Toggle sidebar");
   await expect(page.getByRole("button", { name: /Draft 0/ })).toBeVisible();
+});
+
+
+test("new projects are named in the list, without a separate Create form", async ({ page }) => {
+  await page.goto("/");
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  const input = page.getByLabel("Project name", { exact: true });
+  await button("Toggle sidebar").click();
+  await button("New project").click();
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue("Untitled project");
+  await expect(button("Save project")).toHaveCount(0);
+  await expect(button("Create")).toHaveCount(0);
+  await input.press("Escape");
+  await expect(input).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Untitled project 0/ })).toHaveCount(0);
+  await button("New project").click();
+  await button("Untitled").click();
+  await expect(page.getByRole("button", { name: /Untitled project 0/ })).toBeVisible();
+  await button("New project").click();
+  await expect(input).toHaveValue("Untitled project 2");
+  await input.fill("untitled PROJECT");
+  await input.press("Enter");
+  await expect(page.getByRole("alert").filter({ hasText: "Choose a different project name." })).toBeVisible();
+  await input.fill("Design notes");
+  await input.press("Enter");
+  await expect(page.getByRole("button", { name: /Design notes 0/ })).toBeVisible();
+  await page.reload();
+  await button("Toggle sidebar").click();
+  await expect(page.getByRole("button", { name: /Design notes 0/ })).toBeVisible();
+  await button("Project color for Design notes").click();
+  await button("Remove empty project").click();
+  await expect(page.getByRole("button", { name: /Design notes 0/ })).toHaveCount(0);
+  await button("Options for Untitled").click();
+  await page.getByLabel("Move to project").selectOption({ label: "New project…" });
+  await input.fill("References");
+  await input.press("Enter");
+  await expect(page.getByRole("button", { name: /References 1/ })).toBeVisible();
+  await expect(button("Rename board")).toHaveText("Untitled");
 });
