@@ -11,6 +11,7 @@ import {
 } from "./shortcuts";
 import { Local } from "../storage/local";
 import { View, handles } from "./View";
+import { previewSamples } from "./inkPreview";
 import {
   type Camera,
   type Pt,
@@ -52,6 +53,7 @@ type Gesture = {
   handle: number;
   rows: Shape[];
   samples: Sample[];
+  previewCount?: number;
   seed?: Shape;
   erased: Map<string, Shape[]>;
   shift: boolean;
@@ -706,7 +708,10 @@ export class Editor extends View {
       if (tool === "arrow" && target && target.kind !== "arrow")
         seed.start = target.id;
       g.samples = [sample(p, e)];
-      if (isInk(seed)) this.transient = [pathShape(seed, g.samples)];
+      if (isInk(seed)) {
+        this.transient = [pathShape(seed, g.samples)];
+        g.previewCount = g.samples.length;
+      }
       this.invalidate(false);
     }
   };
@@ -903,7 +908,8 @@ export class Editor extends View {
         const samples = e.getCoalescedEvents?.() || [];
         for (const ev of samples.length ? samples : [e])
           g.samples.push(sample(world(g.cam, this.xy(ev)), ev));
-        this.transient = [pathShape(s, g.samples)];
+        // Keep raw coalesced events; rebuild the transient path at most once
+        // per display frame, rather than once for every pointer event.
       } else if (s.kind === "line" || s.kind === "arrow") {
         const end = this.index.pick(p, 6 / this.cam.zoom);
         this.transient = [
@@ -940,6 +946,13 @@ export class Editor extends View {
     }
     this.invalidate(false);
   };
+  protected override prepareTransient() {
+    const g = this.gesture;
+    if (!g?.seed || !isInk(g.seed) || g.previewCount === g.samples.length)
+      return;
+    this.transient = [pathShape(g.seed, previewSamples(g.samples, g.cam.zoom))];
+    g.previewCount = g.samples.length;
+  }
   up = (e: PointerEvent) => {
     this.touches.delete(e.pointerId);
     if (this.pinch) {
@@ -967,7 +980,11 @@ export class Editor extends View {
       this.setShapes(this.shapes.flatMap((s) => g.erased.get(s.id) || [s]));
     else if (g.seed) {
       const ink = isInk(g.seed);
-      if (!ink) {
+      if (ink) {
+        // The final document/undo/export always uses every original sample,
+        // even when pointerup arrives before the next animation frame.
+        this.transient = [pathShape(g.seed, g.samples)];
+      } else {
         this.ui.setState({ tool: "select" });
         if (!this.transient.length) {
           const s = g.seed,

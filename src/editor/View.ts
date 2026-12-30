@@ -199,8 +199,10 @@ export class View extends Document {
     bg: string;
     dpr: number;
   };
+  protected prepareTransient() {}
   draw = () => {
     const start = performance.now();
+    this.prepareTransient();
     this.frame = 0;
     const c = this.canvas.getContext("2d")!,
       a = this.top.getContext("2d")!,
