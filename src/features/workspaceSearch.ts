@@ -206,7 +206,7 @@ const entryUnits = (r: SearchResult) =>
   (r.shape?.length || 0) +
   64;
 
-/** Dialog-lifetime, owner-scoped text projection, never persisted. Full shape
+/** Workspace-lifetime, owner-scoped text projection, never persisted. Full shape
  * arrays, drawings and assets do not enter the index. Every query rechecks
  * metadata revisions and always reads the current paper from editor memory. */
 export class WorkspaceSearchIndex {

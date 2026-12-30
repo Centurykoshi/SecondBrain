@@ -8,6 +8,8 @@ export const groups = {
     ["pencil", "Pencil", "P"],
     ["highlighter", "Highlighter", "Shift+D"],
     ["eraser", "Eraser", "E"],
+    ["holdErase", "Temporary eraser (hold)", "Shift+E"],
+    ["focusMode", "Focus mode", "Shift+F"],
     ["arrow", "Arrow", "A"],
     ["text", "Text", "T"],
     ["note", "Note", "N"],
@@ -58,6 +60,7 @@ export const groups = {
   ],
   Workspace: [
     ["help", "Keyboard shortcuts", "Shift+/"],
+    ["palette", "Command palette", "Mod+K"],
     ["searchAll", "Find anything", "Mod+F"],
     ["paperTrail", "Paper Trail"],
     ["paperPortal", "Link a paper"],
@@ -188,7 +191,7 @@ export function readBindings(saved: string | null): Bindings {
     if (out.searchAll === undefined && used.has("Mod+F")) {
       const previous = "Mod+K";
       const taken = commands.some(
-        ([id]) => id !== "searchAll" && keysFor(out, id).includes(previous),
+        ([id]) => id !== "searchAll" && (id !== "palette" || out.palette !== undefined) && keysFor(out, id).includes(previous),
       );
       out.searchAll = taken ? "" : previous;
       if (!taken) used.add(previous);

@@ -37,10 +37,17 @@ const label: Record<SearchKind, string> = {
 };
 const empty: SearchResponse = { results: [], total: 0, partial: false };
 
+// The workspace owns the cache. Closing the panel discards the query only.
+const indexes = new WeakMap<Editor, WorkspaceSearchIndex>();
+function workspaceIndex(editor: Editor) {
+  let index = indexes.get(editor);
+  if (!index) indexes.set(editor, index = new WorkspaceSearchIndex());
+  return index;
+}
 export function SearchPanel({ e }: { e: Editor }) {
   const dlg = useRef<HTMLDialogElement>(null),
     input = useRef<HTMLInputElement>(null);
-  const [index] = useState(() => new WorkspaceSearchIndex());
+  const index = workspaceIndex(e);
   const [query, change] = useState("");
   const [within, restrict] = useState("");
   const [response, setResponse] = useState(empty);
@@ -280,7 +287,7 @@ export function SearchPanel({ e }: { e: Editor }) {
                 <span className={s.title}>{hit.title}</span>
                 <small>
                   {label[hit.kind]}
-                  {hit.context ? " · " + hit.context : ""}
+                  {hit.context && hit.context !== label[hit.kind] ? " · " + hit.context : ""}
                   {hit.remote ? " · Cloud only" : ""}
                 </small>
               </span>

@@ -2,6 +2,7 @@
 import type { Account } from "../storage/cloud";
 import { AccountPanel } from "./AccountPanel";
 import { useLayoutEffect, useState, useRef } from "react";
+import { useShallow } from "zustand/react/shallow";
 import { useStore } from "zustand";
 import {
   PanelLeft,
@@ -25,12 +26,18 @@ import {
 } from "lucide-react";
 import { WorkspaceSidebar, BoardName } from "./WorkspaceSidebar";
 import { MotionConfig } from "motion/react";
+import { commands } from "../editor/shortcuts";
 import { Editor } from "../editor/Editor";
 import { hasStyleContext, Panels, TextEdit } from "./Panels";
 import { SavedViewsPanel } from "./SavedViewsPanel";
 import { SearchPanel } from "./SearchPanel";
 import { StoryboardTransport } from "./Storyboard";
 import s from "./Board.module.css";
+
+function ZoomValue({ e }: { e: Editor }) {
+  const zoom = useStore(e.ui, (state) => state.zoom);
+  return <>{+(zoom * 100).toFixed(1)}%</>;
+}
 
 const tools = [
   ["select", MousePointer2],
@@ -56,7 +63,13 @@ export default function Workspace({
   initialGoogleError?: boolean;
 }) {
   const [e] = useState(() => new Editor(account, accountsEnabled));
-  const u = useStore(e.ui);
+  const u = useStore(
+    e.ui,
+    useShallow(({ zoom, ...state }) => ({
+      ...state,
+      editZoom: state.edit || state.popup ? zoom : 0,
+    })),
+  );
   const canvas = useRef<HTMLCanvasElement>(null),
     overlay = useRef<HTMLCanvasElement>(null);
   const photos = useRef<HTMLInputElement>(null),
@@ -84,7 +97,9 @@ export default function Workspace({
     history.replaceState(history.state, "", url.href);
     if (initialGoogleError && accountsEnabled && !e.cloud) e.menu("account");
   }, [e, u.version, accountsEnabled, initialGoogleError]);
-  const { tool, popup, zoom, notice, status, dark, sidebar, showStyles } = u;
+  const { tool, popup, notice, status, dark, showStyles } = u;
+  const focused = u.focusMode && !popup && !showStyles;
+  const sidebar = u.sidebar && !focused;
   const walking = !!e.walking;
   useLayoutEffect(() => {
     e.resizeView();
@@ -134,7 +149,7 @@ export default function Workspace({
           {u.edit && <TextEdit e={e} key={u.edit.id} shape={u.edit} />}
           {walking ? (
             <StoryboardTransport e={e} />
-          ) : (
+          ) : focused ? null : (
             <>
               <div className={s.top}>
                 <button
@@ -235,7 +250,8 @@ export default function Workspace({
                   title="Zoom options"
                   onClick={() => e.menu("zoom")}
                 >
-                  {+(zoom * 100).toFixed(1)}%<ChevronRight />
+                  <ZoomValue e={e} />
+                  <ChevronRight />
                 </button>
               </div>
               <nav className={s.tools} aria-label="Tools">
@@ -248,7 +264,12 @@ export default function Workspace({
                       (id === "more" &&
                         (popup === "more" || !tools.some((t) => t[0] === tool)))
                     }
-                    title={e.hint(id, id === "select" ? "Select · drag an empty area to write" : id[0].toUpperCase() + id.slice(1))}
+                    title={e.hint(
+                      id,
+                      id === "select"
+                        ? "Select · drag an empty area to write"
+                        : id[0].toUpperCase() + id.slice(1),
+                    )}
                     onClick={() =>
                       id === "more"
                         ? e.menu("more")
@@ -269,7 +290,11 @@ export default function Workspace({
               >
                 ?
               </button>
-              <Panels e={e} />
+              {popup === "palette" ? (
+                <CommandPalette e={e} />
+              ) : (
+                <Panels e={e} />
+              )}
               {popup === "account" && (
                 <AccountPanel
                   e={e}
@@ -324,5 +349,142 @@ export default function Workspace({
         </section>
       </main>
     </MotionConfig>
+  );
+}
+
+function CommandPalette({ e }: { e: Editor }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [query, setQuery] = useState("");
+  const [active, setActive] = useState(0);
+  const choices = commands.filter(([id, label]) => {
+    if (
+      [
+        "palette",
+        "pan",
+        "holdErase",
+        "previousStoryFrame",
+        "nextStoryFrame",
+        "stopStoryWalk",
+        "exportWalk",
+      ].includes(id)
+    )
+      return false;
+    if (id === "editText" && !e.canEditSelectedText) return false;
+    if (
+      id === "followPortal" &&
+      !(e.selected.length === 1 && e.selected[0].portal)
+    )
+      return false;
+    if (id === "returnPortal" && !e.canReturnPortal) return false;
+    if (id === "startWalk" && !e.walkFrames.length) return false;
+    return label.toLowerCase().includes(query.trim().toLowerCase());
+  });
+  useLayoutEffect(() => {
+    const el = dialog.current!;
+    el.showModal();
+    return () => el.close();
+  }, []);
+  useLayoutEffect(() => {
+    dialog.current
+      ?.querySelector('[aria-selected="true"]')
+      ?.scrollIntoView({ block: "nearest" });
+  }, [active, query]);
+  function choose(i?: number) {
+    dialog.current?.close();
+    e.menu("");
+    e.top.focus({ preventScroll: true });
+    const entry = i === undefined ? undefined : choices[i];
+    if (entry) e.runCommand(entry[0], entry[1]);
+  }
+  return (
+    <dialog
+      ref={dialog}
+      data-popup=""
+      aria-label="Command palette"
+      onCancel={(ev) => {
+        ev.preventDefault();
+        choose();
+      }}
+      style={{
+        width: "min(440px,90vw)",
+        margin: "12vh auto auto",
+        border: 0,
+        borderRadius: 16,
+        boxShadow: "0 16px 60px #0003",
+        padding: 12,
+        colorScheme: e.state.dark ? "dark" : "light",
+      }}
+    >
+      <input
+        aria-label="Search commands"
+        placeholder="Search commands…"
+        role="combobox"
+        aria-expanded="true"
+        aria-controls="command-results"
+        aria-activedescendant={choices.length ? "cmd-" + active : undefined}
+        style={{
+          width: "100%",
+          boxSizing: "border-box",
+          padding: 12,
+          fontSize: 16,
+          borderRadius: 8,
+        }}
+        value={query}
+        onChange={(ev) => {
+          setQuery(ev.target.value);
+          setActive(0);
+        }}
+        onKeyDown={(ev) => {
+          if (!choices.length || ev.nativeEvent.isComposing) return;
+          if (ev.key === "Enter") {
+            ev.preventDefault();
+            choose(active);
+          }
+          if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
+            ev.preventDefault();
+            setActive(
+              (active + (ev.key === "ArrowDown" ? 1 : -1) + choices.length) %
+                choices.length,
+            );
+          }
+        }}
+      />
+      <div
+        id="command-results"
+        role="listbox"
+        aria-label="Commands"
+        style={{ maxHeight: "50vh", overflowY: "auto", marginTop: 8 }}
+      >
+        {choices.map(([id, label], i) => (
+          <button
+            id={"cmd-" + i}
+            key={id}
+            role="option"
+            tabIndex={-1}
+            aria-selected={active === i}
+            onClick={() => choose(i)}
+            style={{
+              display: "flex",
+              width: "100%",
+              justifyContent: "space-between",
+              padding: 10,
+              font: "inherit",
+              borderRadius: 8,
+              border: 0,
+              color: "inherit",
+              cursor: "pointer",
+              background: active === i ? "#609bff38" : "transparent",
+            }}
+          >
+            {label}
+            <small>{e.shortcut(id)}</small>
+          </button>
+        ))}
+      </div>
+      {!choices.length && <p>No matching commands</p>}
+      <button onClick={() => choose()} style={{ marginTop: 8 }}>
+        Close
+      </button>
+    </dialog>
   );
 }

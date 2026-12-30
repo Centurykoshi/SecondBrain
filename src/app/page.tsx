@@ -2,7 +2,32 @@ import { headers } from "next/headers";
 import Workspace from "../components/Workspace";
 import { auth, googleEnabled } from "../server/auth";
 
-export default async function Page({
+import { Suspense } from "react";
+
+export default function Page(props: Parameters<typeof AccountWorkspace>[0]) {
+  return (
+    <Suspense
+      fallback={
+        <main
+          role="status"
+          style={{
+            minHeight: "100dvh",
+            display: "grid",
+            placeItems: "center",
+            background: "Canvas",
+            color: "CanvasText",
+          }}
+        >
+          Opening your workspace…
+        </main>
+      }
+    >
+      <AccountWorkspace {...props} />
+    </Suspense>
+  );
+}
+
+async function AccountWorkspace({
   searchParams,
 }: {
   searchParams: Promise<{ authError?: string | string[] }>;

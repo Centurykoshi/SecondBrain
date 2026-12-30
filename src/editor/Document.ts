@@ -23,6 +23,7 @@ import { bounds, union, absolute, pathShape, Index, clones } from "./geometry";
 
 type Snapshot = { board: Board; page: string; ids: Set<string> };
 type UI = {
+  focusMode?: boolean;
   version: number;
   tool: Tool;
   popup: string;

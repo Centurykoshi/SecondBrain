@@ -55,6 +55,7 @@ type Gesture = {
   rows: Shape[];
   samples: Sample[];
   previewCount?: number;
+  prediction?: Sample;
   stabilizer?: StrokeStabilizer;
   seed?: Shape;
   erased: Map<string, Shape[]>;
@@ -70,6 +71,7 @@ const sample = (p: Pt, e: PointerEvent): Sample => [
 const angle = (p: Pt, c: Pt) => Math.atan2(p.y - c.y, p.x - c.x);
 // Native dialogs own focus, key handling and clipboard operations.
 const keyboardDialogs = [
+  "palette",
   "account",
   "help",
   "settings",
@@ -88,6 +90,7 @@ export class Editor extends View {
   shortcuts: Bindings = {};
   mac = false;
   panKey = "";
+  eraseKey = "";
   shortcut(id: Command) {
     if (id === "zoomIn" && this.shortcuts.zoomIn === undefined) return "+";
     return keyLabel(keysFor(this.shortcuts, id)[0] || "", this.mac);
@@ -274,6 +277,7 @@ export class Editor extends View {
     window.addEventListener(
       "keyup",
       (ev) => {
+        if (this.eraseKey === (ev.code || ev.key)) this.eraseKey = "";
         if (this.panKey && this.panKey === (ev.code || ev.key)) {
           this.panKey = "";
           this.ui.setState({ space: false });
@@ -285,6 +289,7 @@ export class Editor extends View {
       "blur",
       () => {
         this.cancel();
+        this.eraseKey = "";
         this.panKey = "";
         this.ui.setState({ space: false });
       },
@@ -506,6 +511,7 @@ export class Editor extends View {
       if (this.state.edit) return;
       this.cancel();
       if (this.state.popup || this.state.showStyles) this.menu("");
+      else if (this.state.focusMode) this.ui.setState({ focusMode: false });
       else if (this.state.sidebar) this.toggleSidebar(false);
       else this.tool("select");
       return;
@@ -605,9 +611,21 @@ export class Editor extends View {
     ev.preventDefault();
     if (ev.repeat && !["zoomIn", "zoomOut", "undo", "redo"].includes(id))
       return;
+    this.runCommand(id, label, ev.code || ev.key);
+  };
+  runCommand(id: Command, label: string, key = "") {
     switch (id) {
+      case "palette":
+        if (this.ready && !this.gesture) this.menu("palette");
+        break;
+      case "holdErase":
+        this.eraseKey = key;
+        break;
+      case "focusMode":
+        this.ui.setState({ focusMode: !this.state.focusMode, popup: "", showStyles: false });
+        break;
       case "pan":
-        this.panKey = ev.code || ev.key;
+        this.panKey = key;
         this.ui.setState({ space: true });
         break;
       case "undo":
@@ -714,7 +732,7 @@ export class Editor extends View {
       default:
         this.tool(id);
     }
-  };
+  }
   newText(p: Pt, note: boolean, area?: Rect) {
     const z = this.cam.zoom;
     return shape(
@@ -785,7 +803,7 @@ export class Editor extends View {
     this.top.focus({ preventScroll: true });
     const start = (this.pointer = this.xy(e)),
       p = world(this.cam, start),
-      tool = e.button === 1 || this.state.space ? "hand" : this.state.tool;
+      tool = e.button === 1 || this.state.space ? "hand" : this.eraseKey ? "eraser" : this.state.tool;
     this.top.setPointerCapture(e.pointerId);
     this.touches.set(e.pointerId, start);
     if (this.touches.size === 2) {
@@ -1082,6 +1100,17 @@ export class Editor extends View {
           g.samples.push(raw);
           g.stabilizer?.push(raw, ev.timeStamp);
         }
+        // A single short pen forecast is display-only. Never save it as ink.
+        g.prediction = undefined;
+        if (e.pointerType === "pen" && !g.stabilizer && e.isTrusted) {
+          const next = e.getPredictedEvents?.()[0];
+          if (next && next.timeStamp - e.timeStamp <= 16) {
+            const guess = sample(world(g.cam, this.xy(next)), next);
+            const last = g.samples[g.samples.length - 1];
+            if (Math.hypot(guess[0] - last[0], guess[1] - last[1]) * g.cam.zoom <= 8)
+              g.prediction = guess;
+          }
+        }
         // Keep raw coalesced events; rebuild the transient path at most once
         // per display frame, rather than once for every pointer event.
       } else if (s.kind === "line" || s.kind === "arrow") {
@@ -1124,12 +1153,8 @@ export class Editor extends View {
     const g = this.gesture;
     if (!g?.seed || !isInk(g.seed) || g.previewCount === g.samples.length)
       return;
-    this.transient = [
-      pathShape(
-        g.seed,
-        previewSamples(g.stabilizer?.points ?? g.samples, g.cam.zoom),
-      ),
-    ];
+    const points = previewSamples(g.stabilizer?.points ?? g.samples, g.cam.zoom);
+    this.transient = [pathShape(g.seed, g.prediction ? [...points, g.prediction] : points)];
     g.previewCount = g.samples.length;
   }
   up = (e: PointerEvent) => {

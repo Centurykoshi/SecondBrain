@@ -51,7 +51,7 @@ export class Cache {
     private store: AssetStore,
     private render: () => void,
     private warn: (m: string) => void,
-    public budget = 128 * 1024 * 1024,
+    public budget = bitmapBudget(),
   ) {}
   begin() {
     this.priorVisible = this.blocked.size ? new Set(this.visible) : undefined;
@@ -312,4 +312,10 @@ export class Cache {
     this.entries.clear();
     this.bytes = 0;
   }
+}
+
+export function bitmapBudget(gib = (globalThis.navigator as
+  (Navigator & { deviceMemory?: number }) | undefined)?.deviceMemory) {
+  const mib = !gib ? 128 : gib <= 2 ? 48 : gib <= 4 ? 96 : 128;
+  return mib * 1024 * 1024;
 }

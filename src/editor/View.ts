@@ -691,6 +691,40 @@ export class View extends Document {
       this.commitTrail(this.trail.filter((r) => r.id !== id));
   }
   async placeTrail(id: string, point?: Pt) {
+    const row = await this.prepareTrailRow(id, point);
+    if (!row || !this.ready || this.failed || this.repo.volatile ||
+        this.trailPlaced(id) || !this.trail.some(item => item.id === id)) return false;
+    this.ui.setState({ tool: "select", showStyles: false });
+    this.commitTrail(this.trail, [row]);
+    this.message("Reference added to this paper.");
+    return true;
+  }
+  async placeTrailGrid(ids: string[]) {
+    const board = this.board, page = this.pid, repo = this.repo;
+    const valid = () => this.ready && !this.failed && !repo.volatile &&
+      this.board === board && this.pid === page && this.repo === repo &&
+      this.state.popup === "paperTrail";
+    if (!valid() || ids.length < 2 || new Set(ids).size !== ids.length) return false;
+    const rows: Shape[] = [];
+    for (const id of ids) {
+      const row = await this.prepareTrailRow(id);
+      if (!row || !valid()) return false;
+      rows.push(row);
+    }
+    const cols = Math.ceil(Math.sqrt(rows.length));
+    const gap = 24 / this.cam.zoom;
+    const cell = Math.max(...rows.map(r => Math.hypot(r.w, r.h))) + gap;
+    const center = world(this.cam, { x: this.w / 2, y: this.h / 2 });
+    rows.forEach((r, i) => {
+      r.x = center.x + (i % cols - (cols - 1) / 2) * cell - r.w / 2;
+      r.y = center.y + (Math.floor(i / cols) - (Math.ceil(rows.length / cols) - 1) / 2) * cell - r.h / 2;
+    });
+    this.ui.setState({ tool: "select", popup: "", showStyles: false });
+    this.commitTrail(this.trail, rows);
+    this.fit(true);
+    return true;
+  }
+  private async prepareTrailRow(id: string, point?: Pt) {
     const item = this.trail.find((r) => r.id === id);
     if (
       !item ||
@@ -774,10 +808,7 @@ export class View extends Document {
     )
       return false;
     row.reference = reference;
-    this.ui.setState({ tool: "select", showStyles: false });
-    this.commitTrail(this.trail, [row]);
-    this.message("Reference added to this paper.");
-    return true;
+    return row;
   }
   private portalHistory: { board: string; page: string; camera: Camera }[] = [];
   private portalBusy = false;

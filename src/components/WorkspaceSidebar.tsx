@@ -772,8 +772,8 @@ export function WorkspaceSidebar({ e }: Props) {
           <strong>Second Brain</strong>
           <button
             onClick={() => make()}
-            aria-label="Create board"
-            title="Create board"
+            aria-label="Create paper"
+            title="New paper"
           >
             <SquarePen />
           </button>
@@ -833,7 +833,7 @@ export function WorkspaceSidebar({ e }: Props) {
           )}
           <button onClick={() => make()}>
             <SquarePen />
-            New file
+            New paper
           </button>
           <button
             aria-expanded={e.state.popup === "paperTrail"}

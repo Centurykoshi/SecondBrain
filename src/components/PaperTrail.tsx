@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import {
   FileText,
   Image as ImageIcon,
@@ -129,6 +129,41 @@ export function PaperTrail({ e }: { e: Editor }) {
   useEffect(() => {
     quickTarget.current?.focus({ preventScroll: true });
   }, [board]);
+  const [query, setQuery] = useState("");
+  const [checked, setChecked] = useState<string[]>([]);
+  const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const matches = e.trail.filter((item) => {
+    const value = [item.title, item.note, item.source, item.kind]
+      .join(" ")
+      .toLowerCase();
+    return terms.every((term) => value.includes(term));
+  });
+  const selected = new Set(checked);
+  const grid = e.trail.filter(
+    (item) => selected.has(item.id) && !e.trailPlaced(item.id),
+  );
+  const date = (item: TrailItem) =>
+    new Date(item.created).toLocaleDateString(undefined, {
+      dateStyle: "medium",
+    });
+  async function arrange() {
+    if (placing || busy) return;
+    setPlacing("grid");
+    setError("");
+    try {
+      if (
+        !(await e.placeTrailGrid(grid.map((item) => item.id))) &&
+        active.current
+      )
+        setError(
+          "Could not place the selection. Check your references and retry.",
+        );
+    } catch {
+      if (active.current) setError("Could not read the selected references.");
+    } finally {
+      if (active.current) setPlacing("");
+    }
+  }
   const pending = e.trail.filter((r) => !e.trailPlaced(r.id)).length;
   const closeDraft = () => {
     controller.current?.abort();
@@ -500,6 +535,33 @@ export function PaperTrail({ e }: { e: Editor }) {
         )}
       </div>
       <div className={s.list}>
+        {!!e.trail.length && (
+          <div className={s.form}>
+            <input
+              type="search"
+              aria-label="Search references"
+              placeholder="Search references…"
+              value={query}
+              onChange={(ev) => {
+                setQuery(ev.target.value);
+                setLimit(30);
+              }}
+            />
+            {!!grid.length && (
+              <div className={s.formActions}>
+                <button onClick={() => setChecked([])}>Clear</button>
+                <button
+                  className={s.primary}
+                  disabled={busy || !!placing || grid.length < 2}
+                  onClick={() => void arrange()}
+                >
+                  Place grid ({grid.length})
+                </button>
+              </div>
+            )}
+            {!matches.length && <small>No matching references</small>}
+          </div>
+        )}
         {!e.trail.length && (
           <div className={s.empty}>
             <Inbox aria-hidden="true" />
@@ -510,92 +572,113 @@ export function PaperTrail({ e }: { e: Editor }) {
             </p>
           </div>
         )}
-        {e.trail.slice(0, limit).map((item) => (
-          <article
-            key={item.id}
-            className={s.card + (e.trailPlaced(item.id) ? " " + s.placed : "")}
-            draggable={!e.trailPlaced(item.id) && !placing}
-            onDragStart={(event) => {
-              if (e.trailPlaced(item.id) || placing) {
-                event.preventDefault();
-                return;
+        {matches.slice(0, limit).map((item, i) => (
+          <Fragment key={item.id}>
+            {(!i || date(item) !== date(matches[i - 1])) && (
+              <strong>{date(item)}</strong>
+            )}
+            <article
+              className={
+                s.card + (e.trailPlaced(item.id) ? " " + s.placed : "")
               }
-              event.dataTransfer.setData(
-                "application/x-secondbrain-trail",
-                item.id,
-              );
-              event.dataTransfer.effectAllowed = "copy";
-            }}
-            aria-label={item.title}
-          >
-            <div className={s.cardTop}>
-              <span>
-                {item.kind === "image" ? (
-                  <ImageIcon />
-                ) : item.kind === "link" ? (
-                  <Link2 />
-                ) : (
-                  <FileText />
-                )}
-                {item.kind === "image"
-                  ? "Image"
-                  : item.kind === "link"
-                    ? "Web link"
-                    : "Thought"}
-              </span>
-              <div className={s.cardActions}>
-                {e.trailPlaced(item.id) ? (
-                  <span className={s.check} title="Already placed">
-                    <Check aria-hidden="true" /> Added
-                  </span>
-                ) : (
+              draggable={!e.trailPlaced(item.id) && !placing}
+              onDragStart={(event) => {
+                if (e.trailPlaced(item.id) || placing) {
+                  event.preventDefault();
+                  return;
+                }
+                event.dataTransfer.setData(
+                  "application/x-secondbrain-trail",
+                  item.id,
+                );
+                event.dataTransfer.effectAllowed = "copy";
+              }}
+              aria-label={item.title}
+            >
+              <div className={s.cardTop}>
+                <span>
+                  {!e.trailPlaced(item.id) && (
+                    <input
+                      type="checkbox"
+                      checked={selected.has(item.id)}
+                      aria-label={"Select " + item.title}
+                      disabled={!!placing}
+                      onChange={() =>
+                        setChecked((old) =>
+                          old.includes(item.id)
+                            ? old.filter((id) => id !== item.id)
+                            : [...old, item.id],
+                        )
+                      }
+                    />
+                  )}
+                  {item.kind === "image" ? (
+                    <ImageIcon />
+                  ) : item.kind === "link" ? (
+                    <Link2 />
+                  ) : (
+                    <FileText />
+                  )}
+                  {item.kind === "image"
+                    ? "Image"
+                    : item.kind === "link"
+                      ? "Web link"
+                      : "Thought"}
+                </span>
+                <div className={s.cardActions}>
+                  {e.trailPlaced(item.id) ? (
+                    <span className={s.check} title="Already placed">
+                      <Check aria-hidden="true" /> Added
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={!!placing}
+                      onClick={() => void place(item.id)}
+                      aria-label={"Place " + item.title + " on paper"}
+                      title="Place on paper"
+                    >
+                      <Plus />
+                    </button>
+                  )}
                   <button
                     type="button"
-                    disabled={!!placing}
-                    onClick={() => void place(item.id)}
-                    aria-label={"Place " + item.title + " on paper"}
-                    title="Place on paper"
+                    disabled={busy}
+                    aria-label={"Edit " + item.title + " details"}
+                    title="Edit details"
+                    onClick={() => {
+                      setEditing(item);
+                      setKind(item.kind);
+                      setError("");
+                      setFeedback("");
+                      setDraft(true);
+                    }}
                   >
-                    <Plus />
+                    <Pencil />
                   </button>
-                )}
-                <button
-                  type="button"
-                  disabled={busy}
-                  aria-label={"Edit " + item.title + " details"}
-                  title="Edit details"
-                  onClick={() => {
-                    setEditing(item);
-                    setKind(item.kind);
-                    setError("");
-                    setFeedback("");
-                    setDraft(true);
-                  }}
-                >
-                  <Pencil />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => e.removeTrail(item.id)}
-                  aria-label={"Remove " + item.title + " from trail"}
-                  title="Remove from trail (undoable)"
-                >
-                  <Trash2 />
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => e.removeTrail(item.id)}
+                    aria-label={"Remove " + item.title + " from trail"}
+                    title="Remove from trail (undoable)"
+                  >
+                    <Trash2 />
+                  </button>
+                </div>
               </div>
-            </div>
-            {item.kind === "image" && <Thumbnail e={e} item={item} />}
-            <h3>{item.title}</h3>
-            {item.note && <p>{item.note}</p>}
-            <SourceLink value={item.source} />
-            {!e.trailPlaced(item.id) && (
-              <small className={s.dragHint}>
-                <GripVertical /> Drag to place
-              </small>
-            )}
-          </article>
+              {item.kind === "image" && <Thumbnail e={e} item={item} />}
+              <h3>{item.title}</h3>
+              {item.note && <p>{item.note}</p>}
+              <SourceLink value={item.source} />
+              {!e.trailPlaced(item.id) && (
+                <small className={s.dragHint}>
+                  <GripVertical /> Drag to place
+                </small>
+              )}
+            </article>
+          </Fragment>
         ))}
-        {e.trail.length > limit && (
+        {matches.length > limit && (
           <button type="button" onClick={() => setLimit((n) => n + 30)}>
             Show more references
           </button>
