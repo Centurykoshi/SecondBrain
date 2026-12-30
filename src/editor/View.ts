@@ -1,4 +1,4 @@
-import { binderBounds } from "./clip";
+import { tapeBounds } from "./clip";
 import { Document } from "./Document";
 import {
   type Camera,
@@ -322,24 +322,7 @@ export class View extends Document {
             paint(c, s, { ...this.options, z, image: options.image });
         }
       } else {
-        const one = this.hidden.size ? this.transient[0] : this.selected[0];
-        if (
-          this.ids.size === 1 &&
-          one?.photo?.clip === "Wood binder" &&
-          !one.rotation &&
-          !one.flipY
-        ) {
-          const { mid, width } = binderBounds(r.w, r.h, one.photo);
-          const cx = r.x + (one.flipX ? r.w - mid : mid);
-          a.beginPath();
-          a.moveTo(cx - width / 2, r.y);
-          a.lineTo(r.x, r.y);
-          a.lineTo(r.x, r.y + r.h);
-          a.lineTo(r.x + r.w, r.y + r.h);
-          a.lineTo(r.x + r.w, r.y);
-          a.lineTo(cx + width / 2, r.y);
-          a.stroke();
-        } else a.strokeRect(r.x, r.y, r.w, r.h);
+        a.strokeRect(r.x, r.y, r.w, r.h);
         a.fillStyle = "#fff";
         if (this.movable.length) {
           for (const p of handles(r)) {
@@ -377,13 +360,13 @@ export class View extends Document {
   };
   rotationHandle(r: Rect) {
     const item = this.ids.size === 1 ? this.selected[0] : undefined;
-    const p = item?.photo;
-    let x = middle(r).x;
-    if (p?.clip === "Wood binder") {
-      const right = (p.place === "Right") !== item!.flipX;
-      x = r.x + r.w * (right ? 0.13 : 0.87);
-    }
-    return { x, y: r.y - 24 / this.cam.zoom };
+    const tape = item?.photo && item.photo.clip !== "None"
+      ? tapeBounds(item.w, item.h, item.photo)
+      : undefined;
+    const clearance = tape
+      ? tape.height / 2 + Math.abs(tape.y) + tape.width * Math.abs(Math.sin(tape.angle)) / 2
+      : 0;
+    return { x: middle(r).x, y: r.y - clearance - 24 / this.cam.zoom };
   }
   handle(p: Pt) {
     const r = this.rect;

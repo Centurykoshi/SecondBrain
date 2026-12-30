@@ -22,3 +22,12 @@ export function binderBounds(w: number, h: number, p: Photo) {
   );
   return { mid, width, top: -0.64 * width, bottom: 0.55 * width };
 }
+
+// The visible attachment is a wide strip of warm masking tape, centered on
+// the paper edge. Legacy clip values stay in the archive schema unchanged.
+export function tapeBounds(w: number, h: number, p: Photo) {
+  const m = Math.min(w, h);
+  const width = Math.min(w * 0.27 * p.size, m * 0.9 * p.size, w * 0.8);
+  const height = Math.min(width * 0.24, m * 0.1 * p.size);
+  return { mid: w / 2, y: -height * 0.04, width, height, angle: -Math.PI / 45 };
+}

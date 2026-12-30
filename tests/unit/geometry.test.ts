@@ -44,19 +44,15 @@ test("versioned documents", () => {
   );
 });
 
-import { railBounds } from "../../src/editor/clip";
+import { tapeBounds } from "../../src/editor/clip";
 import { natural } from "../../src/editor/model";
-test("horizontal wooden clip stays on the print and can be grabbed above its edge", () => {
+test("only visible centered tape extends photo hit testing; None and old off-center clip locations do not", () => {
   for (const place of ["Left", "Center", "Right"] as const) {
     const photo = { ...natural, clip: "Horizontal wood" as const, place };
-    const s = {
-      ...shape("image", { x: 0, y: 0, w: 500, h: 350 }, defaults),
-      photo,
-    };
-    const rail = railBounds(500, 350, photo);
-    expect(rail.x).toBeGreaterThanOrEqual(0);
-    expect(rail.x + rail.w).toBeLessThanOrEqual(500);
-    expect(hit(s, { x: rail.x + rail.w * 0.9, y: rail.y + 1 }, 0)).toBe(true);
-    expect(hit(s, { x: rail.x + rail.w + 10, y: rail.y + 1 }, 0)).toBe(false);
+    const s = { ...shape("image", { x: 0, y: 0, w: 500, h: 350 }, defaults), photo };
+    const tape = tapeBounds(s.w, s.h, photo);
+    expect(hit(s, { x: tape.mid, y: -tape.height * 0.4 }, 0)).toBe(true);
+    expect(hit(s, { x: 60, y: -tape.height * 0.4 }, 0)).toBe(false);
+    expect(hit({ ...s, photo: { ...photo, clip: "None" } }, { x: tape.mid, y: -tape.height * 0.4 }, 0)).toBe(false);
   }
 });

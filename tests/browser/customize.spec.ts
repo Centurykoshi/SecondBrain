@@ -74,8 +74,8 @@ test("mobile keyboard picker, search, modifier keys and text isolation", async (
   expect(await tool(p)).not.toBe("star");
 });
 
-test("new centered wood binder can be dragged by its wire, exported and reopened", async ({
-  page: p,
+test("new centered tape can be dragged from its edge, exported and reopened", async ({
+  page: p, browser,
 }) => {
   await ready(p);
   await p.locator("input[multiple]").setInputFiles("tests/fixtures/flower.jpg");
@@ -83,13 +83,14 @@ test("new centered wood binder can be dragged by its wire, exported and reopened
   await p.waitForTimeout(340);
   const s = await p.evaluate(() => window.paperboard.shapes[0]);
   expect(s.photo).toMatchObject({
-    clip: "Wood binder",
+    clip: "Masking tape",
     place: "Center",
     size: 1,
   });
-  const width = Math.min(s.w * 0.216, s.h * 0.29),
+  const width = Math.min(s.w * 0.27, Math.min(s.w, s.h) * 0.9, s.w * 0.8),
+    height = Math.min(width * 0.24, Math.min(s.w, s.h) * 0.1),
     mid = s.x + s.w / 2;
-  const grip = s.y - width * 0.6;
+  const grip = s.y - height * 0.37;
   await p.mouse.move(mid, grip);
   await p.mouse.down();
   await p.mouse.move(mid + 61, grip + 32, { steps: 4 });
@@ -103,7 +104,7 @@ test("new centered wood binder can be dragged by its wire, exported and reopened
   await button(p, "Export PNG").click();
   const path = await (await file).path();
   const pixels = await p.evaluate(
-    async ({ data, h, w }) => {
+    async ({ data, h, tapeHeight, tapeWidth }) => {
       const img = new Image();
       img.src = "data:image/png;base64," + data;
       await img.decode();
@@ -112,30 +113,48 @@ test("new centered wood binder can be dragged by its wire, exported and reopened
       canvas.height = img.height;
       const c = canvas.getContext("2d")!;
       c.drawImage(img, 0, 0);
-      const x = Math.round(img.width / 2),
-        edge = Math.round(img.height / 2 - h);
-      const pixel = (x: number, y: number) =>
-        Array.from(c.getImageData(x, y, 1, 1).data);
-      // Board PNG is rendered at 2x. Sample the jaw and the loop above the image.
-      const top = edge - Math.round(w * 1.2);
-      const wire = Array.from(
-        { length: 12 },
-        (_, i) => pixel(x, top + i - 6)[0],
-      );
+      const x = Math.round(img.width / 2), edge = Math.round(img.height / 2 - h);
+      const pixel = (x: number, y: number) => Array.from(c.getImageData(x, y, 1, 1).data);
       return {
-        jaw: pixel(x, edge + Math.round(w * 0.38)),
-        wire: Math.min(...wire),
-        bg: pixel(x, 0),
+        tape: pixel(x, edge - Math.round(tapeHeight * 0.42)),
+        bg: pixel(x + Math.round(tapeWidth * 1.2), edge - Math.round(tapeHeight * 0.42)),
       };
     },
-    { data: readFileSync(path).toString("base64"), h: s.h, w: width },
+    { data: readFileSync(path).toString("base64"), h: s.h, tapeHeight: height, tapeWidth: width },
   );
-  expect(pixels.jaw[0] - pixels.jaw[2]).toBeGreaterThan(45);
-  expect(pixels.wire).toBeLessThan(pixels.bg[0] - 40);
+  expect(pixels.tape[0] - pixels.tape[2]).toBeGreaterThan(15);
+  expect(pixels.tape[2]).toBeLessThan(pixels.bg[2] - 15);
   await p.evaluate(() => window.paperboard.flush());
   await p.reload();
   await p.waitForFunction(() => window.paperboard?.ready);
   expect(await p.evaluate(() => window.paperboard.shapes[0].photo?.clip)).toBe(
-    "Wood binder",
+    "Masking tape",
   );
+  // Import compatibility: a saved legacy decoration renders the tape but the
+  // exact old clip, placement and crop remain in the stored/archive payload.
+  const old = await p.evaluate(async () => {
+    const e = window.paperboard;
+    e.select([e.shapes[0].id]);
+    e.photoChange({ clip: "Wood binder", place: "Left", crop: { x: .1, y: .1, w: .8, h: .8 } });
+    e.change({ rotation: .22, flipX: true });
+    await e.flush();
+    return e.shapes[0].photo;
+  });
+  await expect(p.getByRole("combobox", { name: "Attachment", exact: true })).toHaveValue("Masking tape");
+  await p.reload();
+  await p.waitForFunction(() => window.paperboard?.ready && window.paperboard.shapes.length === 1);
+  expect(await p.evaluate(() => window.paperboard.shapes[0].photo)).toEqual(old);
+  const backup = p.waitForEvent("download");
+  await button(p, "Share").click();
+  await button(p, "Editable backup").click();
+  const restored = await browser.newPage();
+  try {
+    await ready(restored);
+    await restored.locator("input[accept*=paperboard]").setInputFiles(await (await backup).path());
+    await restored.waitForFunction(() => window.paperboard.shapes.some(s=>s.photo) && window.paperboard.cache.bytes > 0);
+    expect(await restored.evaluate(() => window.paperboard.shapes[0].photo)).toEqual(old);
+    expect(await restored.evaluate(() => [window.paperboard.shapes[0].rotation, window.paperboard.shapes[0].flipX])).toEqual([.22, true]);
+  } finally {
+    await restored.close();
+  }
 });

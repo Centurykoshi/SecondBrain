@@ -10,7 +10,7 @@ import {
   isInk,
   uid,
 } from "./model";
-import { binderBounds, railBounds } from "./clip";
+import { tapeBounds } from "./clip";
 import { clamp } from "./numbers";
 export { clamp };
 export const screen = (c: Camera, p: Pt) => ({
@@ -113,29 +113,16 @@ export function hit(s: Shape, q: Pt, t: number) {
     { x, y } = p,
     { w, h } = s,
     d = t + px(s) / 2;
-  if (s.photo?.clip === "Wood binder") {
-    const { mid, width, top, bottom } = binderBounds(w, h, s.photo);
-    const reach = width * (y < -0.07 * width - t ? 0.28 : 0.5);
-    if (Math.abs(x - mid) <= reach + t && y >= top - t && y <= bottom + t)
-      return true;
-  } else if (s.photo?.clip === "Horizontal wood") {
-    const r = railBounds(w, h, s.photo);
+  if (s.photo && s.photo.clip !== "None") {
+    const tape = tapeBounds(w, h, s.photo);
+    const dx = x - tape.mid, dy = y - tape.y;
+    const a = Math.cos(tape.angle), b = Math.sin(tape.angle);
+    // Rotate the point into the tape's local rectangle; only the visible
+    // attachment can be grabbed outside the unchanged photo selection box.
     if (
-      x >= r.x - t &&
-      x <= r.x + r.w + t &&
-      y >= r.y - r.h * 0.12 - t &&
-      y <= r.y + r.h + t
-    )
-      return true;
-  } else if (s.photo && s.photo.clip !== "None") {
-    const size = Math.min(w, h) * s.photo.size,
-      mid = w * { Left: 0.16, Center: 0.5, Right: 0.84 }[s.photo.place];
-    if (
-      Math.abs(x - mid) < 0.054 * size &&
-      y >= -size * 0.06 &&
-      y <= size * 0.15
-    )
-      return true;
+      Math.abs(dx * a + dy * b) <= tape.width / 2 + t &&
+      Math.abs(-dx * b + dy * a) <= tape.height / 2 + t
+    ) return true;
   }
   if (x < -d || y < -d || x > w + d || y > h + d) return false;
   if (s.points) {

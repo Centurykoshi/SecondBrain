@@ -125,8 +125,8 @@ test("photo, persistence, archive in fresh profile and local requests", async ({
   await p.locator("input[multiple]").setInputFiles(photo);
   await imported(p);
   await expect(
-    p.getByRole("combobox", { name: "Clip", exact: true }),
-  ).toHaveValue("Wood binder");
+    p.getByRole("combobox", { name: "Attachment", exact: true }),
+  ).toHaveValue("Masking tape");
   await p.mouse.click(250, 250);
   await p.evaluate(() => {
     const e = window.paperboard;
@@ -134,24 +134,24 @@ test("photo, persistence, archive in fresh profile and local requests", async ({
   });
   await p.waitForTimeout(450);
   await p.screenshot({
-    path: "evidence/wooden-clip.png",
+    path: "evidence/masking-tape.png",
     clip: { x: 320, y: 53, width: 730, height: 445 },
   });
   await p.mouse.click(650, 300);
   await p
-    .getByRole("combobox", { name: "Clip", exact: true })
+    .getByRole("combobox", { name: "Attachment", exact: true })
     .selectOption("None");
   await p.mouse.click(650, 65);
   await p.keyboard.press("Escape");
   await p.waitForTimeout(200);
   await p.screenshot({
-    path: "evidence/no-clip.png",
+    path: "evidence/no-tape.png",
     clip: { x: 320, y: 53, width: 730, height: 445 },
   });
   await btn(p, "Menu").click();
   await btn(p, "Settings").click();
   await btn(p, "Images").click();
-  await p.getByLabel("Automatic clips").uncheck();
+  await p.getByLabel("Automatic tape").uncheck();
   await p.keyboard.press("Escape");
   await p.waitForTimeout(420);
   await p.reload();
@@ -282,7 +282,7 @@ test("clipboard shortcuts, multi-page recovery, and layer actions", async ({
     ),
   ).toBe(2);
 });
-test("drop, no automatic clips and custom transparent WebP", async ({
+test("drop, no automatic tape and custom transparent WebP", async ({
   page: p,
 }) => {
   await ready(p);
@@ -355,16 +355,16 @@ test("workspace changes files, keeps local drawings aligned, and hides extra con
   await expect(sidebar).toHaveCount(0);
   await p.waitForTimeout(150);
   await p.mouse.click(530, 350);
-  const clip = p.getByRole("combobox", { name: "Clip", exact: true });
-  await clip.selectOption("Natural wood");
-  await clip.selectOption("Horizontal wood");
+  const tape = p.getByRole("combobox", { name: "Attachment", exact: true });
+  await tape.selectOption("None");
+  await tape.selectOption("Masking tape");
   await p.mouse.click(201, 147);
   await p.waitForTimeout(180);
   await p.screenshot({ path: "evidence/closed.png" });
   await p.reload();
   await imported(p);
   expect(await p.evaluate(() => window.paperboard.shapes[0].photo?.clip)).toBe(
-    "Horizontal wood",
+    "Masking tape",
   );
   await btn(p, "Zoom options").click();
   await p.getByRole("button", { name: /Zoom in/ }).click();

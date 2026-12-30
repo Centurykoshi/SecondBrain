@@ -127,7 +127,7 @@ export const defaults: Style = {
   pressure: true,
 };
 export const natural: Photo = {
-  clip: "Wood binder",
+  clip: "Masking tape",
   place: "Center",
   size: 1,
   border: 0.024,

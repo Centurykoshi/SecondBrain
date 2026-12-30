@@ -1,7 +1,7 @@
 import { test, expect } from "vitest";
-import { binderBounds } from "../../src/editor/clip";
+import { tapeBounds } from "../../src/editor/clip";
 import { absolute, bounds, hit } from "../../src/editor/geometry";
-import { defaults, natural, shape } from "../../src/editor/model";
+import { clips, defaults, natural, shape, shapeSchema } from "../../src/editor/model";
 import {
   chord,
   commands,
@@ -11,36 +11,33 @@ import {
   reserved,
 } from "../../src/editor/shortcuts";
 
-test("the binder sits on the page, includes the loop in hit tests and exports at every scale", () => {
-  for (const [w, h] of [
-    [480, 640],
-    [850, 330],
-    [300, 300],
-  ]) {
-    for (const place of ["Left", "Center", "Right"] as const) {
+test("centered tape replaces legacy attachments, retains shape schema and respects hit/export bounds", () => {
+  for (const [w, h] of [[480, 640], [850, 330], [300, 300], [850, 20]]) {
+    for (const clip of clips) {
       for (const size of [0.4, 1, 2, 3]) {
-        const photo = { ...natural, place, size };
-        const r = binderBounds(w, h, photo);
+        const photo = { ...natural, clip, place: "Left" as const, size };
+        const r = tapeBounds(w, h, photo);
+        expect(r.mid).toBe(w / 2);
         expect(r.mid - r.width / 2).toBeGreaterThanOrEqual(0);
         expect(r.mid + r.width / 2).toBeLessThanOrEqual(w);
-        if (place === "Center") expect(r.mid).toBe(w / 2);
         for (const rotation of [0, 1.3, Math.PI]) {
           const item = {
             ...shape("image", { x: 41, y: -50, w, h }, defaults),
             rotation,
             photo,
+            asset: "legacy-image",
             flipX: true,
+            flipY: true,
           };
-          const grip = absolute(item, r.mid, r.top + 1);
-          expect(hit(item, grip, 0)).toBe(true);
-          expect(
-            hit(item, absolute(item, r.mid + r.width * 0.43, r.top + 1), 0),
-          ).toBe(false);
+          const dy = -r.height * 0.38;
+          const grip = absolute(item, r.mid - dy * Math.sin(r.angle), r.y + dy * Math.cos(r.angle));
+          if (clip !== "None") expect(hit(item, grip, 0)).toBe(true);
+          expect(shapeSchema.parse(item).photo).toEqual(photo);
           const box = bounds(item, true);
-          expect(grip.x).toBeGreaterThan(box.x);
-          expect(grip.y).toBeGreaterThan(box.y);
-          expect(grip.x).toBeLessThan(box.x + box.w);
-          expect(grip.y).toBeLessThan(box.y + box.h);
+          expect(grip.x).toBeGreaterThanOrEqual(box.x);
+          expect(grip.y).toBeGreaterThanOrEqual(box.y);
+          expect(grip.x).toBeLessThanOrEqual(box.x + box.w);
+          expect(grip.y).toBeLessThanOrEqual(box.y + box.h);
         }
       }
     }

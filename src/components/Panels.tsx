@@ -40,7 +40,6 @@ import {
 } from "lucide-react";
 import {
   colors,
-  clips,
   isText,
   natural,
   papers,
@@ -161,27 +160,19 @@ function PhotoFields({
   return (
     <>
       <Choice
-        label="Clip"
-        value={p.clip}
-        options={clips}
+        label="Attachment"
+        value={p.clip === "None" ? "None" : "Masking tape"}
+        options={["Masking tape", "None"] as const}
         on={(clip) => change({ clip })}
       />
       {p.clip !== "None" && (
-        <>
-          <Choice
-            label="Place"
-            value={p.place}
-            options={["Left", "Center", "Right"] as const}
-            on={(place) => change({ place })}
-          />
-          <Range
-            label="Clip size"
-            min={0.4}
-            max={2}
-            value={p.size}
-            on={(size) => change({ size })}
-          />
-        </>
+        <Range
+          label="Tape size"
+          min={0.4}
+          max={2}
+          value={p.size}
+          on={(size) => change({ size })}
+        />
       )}
       <Range
         label="Border"
@@ -868,7 +859,7 @@ function Images({ e }: Props) {
     <>
       <h3>Images · future imports</h3>
       <Toggle
-        label="Automatic clips"
+        label="Automatic tape"
         value={p.auto}
         on={(auto) => e.pref({ auto })}
       />
@@ -902,13 +893,13 @@ function Images({ e }: Props) {
         disabled={!e.movable.some((s) => s.photo)}
         onClick={() =>
           e.photoChange({
-            clip: p.photo.clip,
-            place: p.photo.place,
+            clip: p.photo.clip === "None" ? "None" : "Masking tape",
+            place: "Center",
             size: p.photo.size,
           })
         }
       >
-        Apply clip to selection
+        Apply tape to selection
       </button>
       <button
         onClick={() =>
@@ -919,7 +910,7 @@ function Images({ e }: Props) {
           )
         }
       >
-        Remove clips on this page
+        Remove tape on this page
       </button>
     </>
   );
@@ -1008,7 +999,7 @@ function Story({ e }: Props) {
       {(["transparent", "clips", "shadows"] as const).map((k) => (
         <Toggle
           key={k}
-          label={k[0].toUpperCase() + k.slice(1)}
+          label={k === "clips" ? "Tape" : k[0].toUpperCase() + k.slice(1)}
           value={o[k]}
           on={(v) => e.setOptions({ [k]: v })}
         />
