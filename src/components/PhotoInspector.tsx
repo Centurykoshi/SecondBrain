@@ -18,10 +18,10 @@ type ChangePhoto = (patch: Partial<Photo>) => void;
 function Group({ title, children }: { title: string; children: ReactNode }) {
   const id = useId();
   return (
-    <section className={s.group} aria-labelledby={id}>
+    <div className={s.group} role="group" aria-labelledby={id}>
       <h4 id={id}>{title}</h4>
       {children}
-    </section>
+    </div>
   );
 }
 function PhotoRange({

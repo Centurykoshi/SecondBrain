@@ -25,9 +25,9 @@ test("photograph inspector keeps attachment, transform and adjustments accessibl
   await selectedPhoto(page);
   const pane = page.getByLabel("Styles panel");
   await expect(
-    pane.getByRole("region", { name: "Attachment & paper" }),
+    pane.getByRole("group", { name: "Attachment & paper" }),
   ).toBeVisible();
-  await expect(pane.getByRole("region", { name: "Transform" })).toBeVisible();
+  await expect(pane.getByRole("group", { name: "Transform" })).toBeVisible();
   const attachment = pane.getByRole("combobox", { name: "Attachment" });
   await expect(attachment).toHaveValue("Masking tape");
   await attachment.selectOption("None");
@@ -134,6 +134,10 @@ test("photo inspector fits a dark narrow screen and all controls remain reachabl
   expect(box!.x).toBeGreaterThanOrEqual(0);
   expect(box!.x + box!.width).toBeLessThanOrEqual(390);
   expect(box!.y + box!.height).toBeLessThan(660);
+  await expect(panel.getByRole("slider", { name: "Tape size" })).toHaveCSS(
+    "height",
+    "32px",
+  );
   await panel
     .locator("summary")
     .filter({ hasText: "Image adjustments" })
@@ -150,4 +154,41 @@ test("photo inspector fits a dark narrow screen and all controls remain reachabl
     client: el.clientWidth,
   }));
   expect(overflow.width).toBeLessThanOrEqual(overflow.client + 1);
+});
+
+test("future image import settings retain readable photo controls and stored preferences", async ({
+  page,
+}) => {
+  await selectedPhoto(page);
+  await page
+    .getByRole("button", { name: "Toggle sidebar", exact: true })
+    .click();
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Settings" });
+  await dialog.getByRole("button", { name: "Images", exact: true }).click();
+  const group = dialog.getByRole("group", { name: "Attachment & paper" });
+  await expect(group).toBeVisible();
+  const tape = group.getByRole("slider", { name: "Tape size" });
+  const coverage = await tape.evaluate(
+    (el) =>
+      el.getBoundingClientRect().width /
+      el.parentElement!.getBoundingClientRect().width,
+  );
+  expect(coverage).toBeGreaterThan(0.9);
+  await expect(
+    dialog.getByRole("checkbox", { name: "Automatic tape" }),
+  ).toBeVisible();
+  await expect(
+    dialog.getByRole("checkbox", { name: "Keep original" }),
+  ).toBeVisible();
+  const attachment = group.getByRole("combobox", { name: "Attachment" });
+  await attachment.selectOption("None");
+  expect(await page.evaluate(() => window.paperboard.prefs.photo.clip)).toBe(
+    "None",
+  );
+  expect(
+    await page.evaluate(() => window.paperboard.shapes[0].photo?.clip),
+  ).toBe("Masking tape");
+  await attachment.selectOption("Masking tape");
+  await dialog.getByRole("button", { name: "Close settings" }).click();
 });
