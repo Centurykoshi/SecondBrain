@@ -194,6 +194,25 @@ export type TrailInput = {
   note: string;
   source?: string;
 };
+const portalPreviewItemSchema = z
+  .object({
+    x: unit,
+    y: unit,
+    w: unit,
+    h: unit,
+    color,
+    kind: z.enum(["image", "note", "ink", "shape"]),
+  })
+  .strict()
+  .refine((r) => r.x + r.w <= 1.00001 && r.y + r.h <= 1.00001);
+export const portalSchema = z
+  .object({
+    board: id,
+    page: id,
+    preview: z.array(portalPreviewItemSchema).max(24),
+  })
+  .strict();
+export type Portal = z.infer<typeof portalSchema>;
 export const shapeSchema = rect
   .extend({
     ...style.shape,
@@ -208,6 +227,7 @@ export const shapeSchema = rect
     group: id.optional(),
     asset: id.optional(),
     reference: referenceSchema.optional(),
+    portal: portalSchema.optional(),
     photo: photo.optional(),
     text: z.string().max(200000).optional(),
     points: z
@@ -219,6 +239,7 @@ export const shapeSchema = rect
   })
   .strict()
   .refine((s) => (s.kind === "image" ? !!s.asset && !!s.photo : !s.asset))
+  .refine((s) => !s.portal || (s.kind === "note" && !s.reference && !s.photo))
   .refine(
     (s) =>
       !["draw", "pencil", "outline", "highlighter", "line", "arrow"].includes(
@@ -262,6 +283,21 @@ export function boardAssetIds(board: Board): Set<string> {
     ),
     ...(board.paperTrail ?? []).flatMap((r) => (r.asset ? [r.asset] : [])),
   ]);
+}
+/** A restored/copied board retains links between its own existing page IDs. */
+export function reidentifyBoard(board: Board, next = uid()): Board {
+  return {
+    ...board,
+    id: next,
+    pages: board.pages.map((p) => ({
+      ...p,
+      shapes: p.shapes.map((s) =>
+        s.portal?.board === board.id
+          ? { ...s, portal: { ...s.portal, board: next } }
+          : s,
+      ),
+    })),
+  };
 }
 export type Camera = { version: 1; x: number; y: number; zoom: number };
 export type Asset = {

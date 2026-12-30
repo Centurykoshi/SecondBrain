@@ -4,7 +4,7 @@ import {
   type Board,
   type Session,
   boardAssetIds,
-  uid,
+  reidentifyBoard,
 } from "../editor/model";
 import { documentSchema, type Media } from "./format";
 import { detect } from "../features/media";
@@ -163,8 +163,7 @@ export class Cloud extends Local {
           // Another device won the revision race. Keep this edit as a new board
           // and fetch the winning revision when the original is next opened.
           const copy = {
-            ...board,
-            id: uid(),
+            ...reidentifyBoard(board),
             name: board.name.slice(0, 120) + " (conflict copy)",
           };
           const saved = await this.push(copy, 0);
@@ -283,11 +282,11 @@ export class Cloud extends Local {
             if (!a) throw Error("Missing image");
             await this.save(a);
           }
-          b.id = uid();
+          const copied = reidentifyBoard(b);
           if (this.closed) return;
-          await this.saveBoard(b, await guest.session(copy.board));
+          await this.saveBoard(copied, await guest.session(copy.board));
           sessionStorage.removeItem(pendingKey);
-          return b;
+          return copied;
         } finally {
           (await guest.db).close();
         }

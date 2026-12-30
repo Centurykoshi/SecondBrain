@@ -5,6 +5,7 @@ import { useLayoutEffect, useState, useRef } from "react";
 import { useStore } from "zustand";
 import {
   PanelLeft,
+  CornerUpLeft,
   LayoutGrid,
   ChevronRight,
   Undo2,
@@ -138,6 +139,15 @@ export default function Workspace({
             >
               <PanelLeft />
             </button>
+            {e.canReturnPortal && (
+              <button
+                aria-label="Back to previous paper view"
+                title={e.hint("returnPortal", "Back to previous paper view")}
+                onClick={() => void e.returnPortal()}
+              >
+                <CornerUpLeft />
+              </button>
+            )}
             <BoardName e={e} />
             <span className={s.separator}>/</span>
             <button

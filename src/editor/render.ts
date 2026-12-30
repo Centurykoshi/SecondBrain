@@ -146,6 +146,85 @@ export type Paint = {
   drag?: boolean;
   dark?: boolean;
 };
+/** Quiet paper link with a miniature layout generated from the real target page. */
+function paintPortal(c: C, s: Shape, o: Paint) {
+  const { w, h } = s,
+    pad = Math.min(w, h) * 0.055;
+  if (!s.portal) return;
+  c.save();
+  if (s.shadow && o.shadows) {
+    c.shadowColor = "#12121224";
+    c.shadowBlur = 6 * o.z;
+    c.shadowOffsetY = 2 * o.z;
+  }
+  c.fillStyle = s.paper;
+  c.beginPath();
+  c.roundRect(0, 0, w, h, Math.min(pad, 5));
+  c.fill();
+  c.restore();
+  c.save();
+  c.beginPath();
+  c.rect(0, 0, w, h);
+  c.clip();
+  const previewW = w - pad * 2,
+    previewH = Math.max(1, h * 0.57),
+    px = pad,
+    py = pad;
+  c.fillStyle = "#eae5d9";
+  c.fillRect(px, py, previewW, previewH);
+  const size = Math.max(1, Math.min(previewW, previewH) * 0.9);
+  const x = px + (previewW - size) / 2,
+    y = py + (previewH - size) / 2;
+  for (const item of s.portal.preview) {
+    const ix = x + item.x * size,
+      iy = y + item.y * size;
+    const iw = Math.max(0.6, item.w * size),
+      ih = Math.max(0.6, item.h * size);
+    c.globalAlpha *= item.kind === "ink" ? 0.68 : 0.9;
+    c.fillStyle = item.color;
+    if (item.kind === "image") {
+      c.fillRect(ix, iy, iw, ih);
+      c.fillStyle = "#ffffff66";
+      c.fillRect(ix + iw * 0.09, iy + ih * 0.13, iw * 0.82, ih * 0.07);
+    } else if (item.kind === "note") {
+      c.fillRect(ix, iy, iw, ih);
+      c.fillStyle = "#5d625b66";
+      for (let j = 1; j <= 2; j++)
+        c.fillRect(
+          ix + iw * 0.13,
+          iy + ih * j * 0.24,
+          iw * 0.7,
+          Math.max(0.4, ih * 0.05),
+        );
+    } else c.fillRect(ix, iy, iw, ih);
+    c.globalAlpha /= item.kind === "ink" ? 0.68 : 0.9;
+  }
+  c.textBaseline = "middle";
+  c.textAlign = "left";
+  c.fillStyle = s.color;
+  const n = Math.max(1, Math.min(s.fontSize, h * 0.1));
+  c.font = "bold " + n + "px Arial";
+  c.fillText(
+    s.text || "Linked paper",
+    pad,
+    py + previewH + (h - previewH - py) * 0.31,
+    w - pad * 3.3,
+  );
+  c.font = Math.max(1, Math.min(n * 0.72, h * 0.07)) + "px Arial";
+  c.fillText("Linked paper · double-click", pad, h - pad * 1.9, w - pad * 2);
+  c.strokeStyle = s.color;
+  c.lineWidth = Math.max(0.5, n * 0.08);
+  c.lineJoin = "round";
+  c.lineCap = "round";
+  const ax = w - pad * 1.6,
+    ay = py + previewH + (h - previewH - py) * 0.31;
+  c.beginPath();
+  c.moveTo(ax - n * 0.22, ay - n * 0.3);
+  c.lineTo(ax + n * 0.1, ay);
+  c.lineTo(ax - n * 0.22, ay + n * 0.3);
+  c.stroke();
+  c.restore();
+}
 export function paint(c: C, s: Shape, o: Paint) {
   const { w, h } = s,
     ink = isInk(s),
@@ -159,7 +238,8 @@ export function paint(c: C, s: Shape, o: Paint) {
   c.scale(s.flipX ? -1 : 1, s.flipY ? -1 : 1);
   c.translate(-w / 2, -h / 2);
   c.globalAlpha = s.opacity * (s.kind === "highlighter" ? 0.36 : 1);
-  if (s.photo) photo(c, s, o);
+  if (s.portal) paintPortal(c, s, o);
+  else if (s.photo) photo(c, s, o);
   else if (isText(s)) {
     if (s.kind === "note") {
       c.save();

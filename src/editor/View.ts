@@ -8,6 +8,8 @@ import {
   type Asset,
   type TrailInput,
   type Board,
+  type Portal,
+  portalSchema,
   normalizeReferenceUrl,
   referenceSchema,
   trailItemSchema,
@@ -27,6 +29,7 @@ import {
 import { paint, texture } from "./render";
 import { Cache } from "../features/cache";
 import { prepare } from "../features/prepare";
+import { portalPreview } from "../features/portal";
 import { pack, restoreArchive } from "../storage/archive";
 import {
   compose,
@@ -717,6 +720,200 @@ export class View extends Document {
     this.ui.setState({ tool: "select", showStyles: false });
     this.commitTrail(this.trail, [row]);
     this.message("Reference added to this paper.");
+    return true;
+  }
+  private portalHistory: { board: string; page: string; camera: Camera }[] = [];
+  private portalBusy = false;
+  private portalHistoryRepo?: Document["repo"];
+  private resetPortalOwner() {
+    if (this.portalHistoryRepo !== this.repo) {
+      this.portalHistoryRepo = this.repo;
+      this.portalHistory = [];
+    }
+  }
+  get portalNavigationReady() {
+    return this.ready && !this.busy && !this.state.edit && !this.portalBusy;
+  }
+  get canReturnPortal() {
+    return (
+      this.portalHistoryRepo === this.repo && this.portalHistory.length > 0
+    );
+  }
+  async createPortal(targetBoard: string, targetPage: string, label = "") {
+    if (!this.ready || this.failed || this.repo.volatile)
+      throw Error("Save this board before creating a link.");
+    if (this.busy || this.state.edit || this.portalBusy)
+      throw Error("Finish the current edit or import first.");
+    const origin = this.board.id,
+      originPage = this.pid,
+      repo = this.repo;
+    if (targetBoard === origin && targetPage === originPage)
+      throw Error("Choose a different paper or page.");
+    const target =
+      targetBoard === origin ? this.board : await repo.getBoard(targetBoard);
+    const page = target?.pages.find((p) => p.id === targetPage && !p.deleted);
+    if (!target || !page) throw Error("That paper is unavailable.");
+    if (
+      this.board.id !== origin ||
+      this.pid !== originPage ||
+      repo !== this.repo ||
+      this.busy ||
+      this.state.edit ||
+      this.portalBusy
+    )
+      throw Error("The active paper changed.");
+    const metadata = portalSchema.parse({
+      board: targetBoard,
+      page: targetPage,
+      preview: portalPreview(page),
+    });
+    const center = world(this.cam, this.center);
+    const z = this.cam.zoom;
+    const w = Math.max(160, Math.min(290, this.w * 0.64)) / z,
+      h = Math.max(140, Math.min(220, this.h * 0.44)) / z;
+    const row = shape(
+      "note",
+      { x: center.x - w / 2, y: center.y - h / 2, w, h },
+      {
+        ...this.prefs.style,
+        paper: "#fffaf0",
+        color: "#28352c",
+        fontSize: Math.min(500, Math.max(6, 18 / z)),
+        opacity: 1,
+        align: "left",
+      },
+    );
+    row.portal = metadata;
+    row.text = (
+      label.trim() ||
+      (targetBoard === origin ? page.name : target.name + " · " + page.name)
+    ).slice(0, 150);
+    this.tool("select");
+    this.add([row]);
+    this.message("Linked paper added.");
+  }
+  private async navigatePortal(
+    target: Pick<Portal, "board" | "page">,
+    restore?: Camera,
+  ): Promise<"opened" | "unavailable" | "blocked"> {
+    if (this.portalBusy || !this.ready) return "blocked";
+    if (this.busy || this.state.edit) {
+      this.message("Finish the current edit or import first.");
+      return "blocked";
+    }
+    const repo = this.repo,
+      originBoard = this.board,
+      origin = originBoard.id,
+      originPage = this.pid;
+    this.portalBusy = true;
+    try {
+      await this.flush();
+      if (
+        this.board !== originBoard ||
+        this.pid !== originPage ||
+        this.repo !== repo ||
+        this.busy ||
+        this.state.edit
+      )
+        throw Error("The active paper changed.");
+      if (this.failed || repo.volatile)
+        throw Error(
+          "Save a backup before navigating. This paper has unsaved changes.",
+        );
+      const b =
+        target.board === origin
+          ? this.board
+          : await repo.getBoard(target.board);
+      if (
+        this.board !== originBoard ||
+        this.pid !== originPage ||
+        this.repo !== repo ||
+        this.busy ||
+        this.state.edit
+      )
+        throw Error("The active paper changed.");
+      if (!b?.pages.some((p) => p.id === target.page && !p.deleted)) {
+        this.message("Linked paper is unavailable or was deleted.");
+        return "unavailable";
+      }
+      if (target.board !== origin) {
+        const opened = await this.open(b, () =>
+          this.repo === repo && this.board === originBoard && this.pid === originPage &&
+          !this.busy && !this.state.edit && !this.failed && !repo.volatile,
+        );
+        if (!opened) return "blocked";
+      }
+      if (
+        this.repo !== repo ||
+        this.board.id !== target.board ||
+        !this.board.pages.some((p) => p.id === target.page && !p.deleted)
+      )
+        throw Error("The active paper changed.");
+      this.pageAction("open", target.page);
+      this.ui.setState({ popup: "", showStyles: false, tool: "select" });
+      if (restore) this.camera({ ...restore });
+      else this.fit();
+      return "opened";
+    } catch (err) {
+      this.message(
+        err instanceof Error ? err.message : "Could not open linked paper.",
+      );
+      return "blocked";
+    } finally {
+      this.portalBusy = false;
+    }
+  }
+  async followPortal(portal: Portal) {
+    this.resetPortalOwner();
+    if (portal.board === this.board.id && portal.page === this.pid) {
+      this.message("This link points to the current page.");
+      return false;
+    }
+    const repo = this.repo;
+    const returnTo = {
+      board: this.board.id,
+      page: this.pid,
+      camera: { ...this.cam },
+    };
+    if (
+      (await this.navigatePortal(portal)) !== "opened" ||
+      this.repo !== repo ||
+      this.portalHistoryRepo !== repo ||
+      this.board.id !== portal.board ||
+      this.pid !== portal.page
+    )
+      return false;
+    this.portalHistory.push(returnTo);
+    if (this.portalHistory.length > 32) this.portalHistory.shift();
+    this.refresh();
+    this.message("Opened linked paper.");
+    return true;
+  }
+  async returnPortal() {
+    this.resetPortalOwner();
+    const target = this.portalHistory[this.portalHistory.length - 1];
+    if (!target) return false;
+    const repo = this.repo;
+    const result = await this.navigatePortal(target, target.camera);
+    if (
+      repo !== this.repo ||
+      this.portalHistoryRepo !== repo ||
+      this.portalHistory[this.portalHistory.length - 1] !== target
+    )
+      return false;
+    if (result !== "opened") {
+      if (result === "unavailable") {
+        this.portalHistory.pop();
+        this.refresh();
+        this.message(
+          "Previous paper is unavailable. The saved return link was removed.",
+        );
+      }
+      return false;
+    }
+    this.portalHistory.pop();
+    this.refresh();
+    this.message("Previous paper view restored.");
     return true;
   }
   async backup() {

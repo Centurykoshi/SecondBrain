@@ -212,6 +212,10 @@ export class Editor extends View {
         if (this.state.tool !== "select") return;
         const p = world(this.cam, this.xy(ev)),
           s = this.index.pick(p, 4 / this.cam.zoom);
+        if (s?.portal) {
+          void this.followPortal(s.portal);
+          return;
+        }
         if (!s || (isText(s) && !s.locked))
           this.edit(s || this.newText(p, false));
       },
@@ -438,6 +442,23 @@ export class Editor extends View {
       ev.target.closest("button,a[href],summary,[role=button],[role=link],[role=menuitem],[role=option],[role=tab],[role=checkbox],[role=radio],[role=switch]")
     )
       return;
+    // A portal card has a contextual default Enter action on the canvas.
+    // Explicit user bindings (including a cleared follow binding) take
+    // precedence, and neither native controls nor an active editor is stolen.
+    if (
+      k === "enter" &&
+      !ev.ctrlKey && !ev.metaKey && !ev.altKey && !ev.shiftKey &&
+      ev.target === this.top && !this.state.popup &&
+      this.portalNavigationReady &&
+      this.selected.length === 1 && this.selected[0].portal &&
+      this.shortcuts.followPortal === undefined &&
+      !Object.values(this.shortcuts).includes("Enter") &&
+      !ev.repeat
+    ) {
+      ev.preventDefault();
+      void this.followPortal(this.selected[0].portal);
+      return;
+    }
     if (
       ev.code === "Space" &&
       ev.target instanceof HTMLButtonElement &&
@@ -468,7 +489,7 @@ export class Editor extends View {
     const match = resolve(this.shortcuts, key);
     if (!match) return;
     const [id, label] = match;
-    if (id === "searchAll" || id === "savedViews" || id === "paperTrail") {
+    if (["searchAll", "savedViews", "paperTrail", "paperPortal", "followPortal", "returnPortal"].includes(id)) {
       // Browser Find stays native while the document isn't ready, text is
       // being edited or another action is busy. Only handle workspace keys.
       if (!this.ready || this.state.edit || this.busy) return;
@@ -481,6 +502,11 @@ export class Editor extends View {
       )
         return;
     }
+    if (id === "paperPortal" && !this.portalNavigationReady) return;
+    if (id === "followPortal" &&
+        (!this.portalNavigationReady || ev.target !== this.top || this.state.popup ||
+         this.selected.length !== 1 || !this.selected[0].portal)) return;
+    if (id === "returnPortal" && (!this.portalNavigationReady || !this.canReturnPortal || this.state.popup)) return;
     // Enter (or its user-assigned shortcut) is contextual: only a selected
     // editable text/note on the focused canvas. Native inputs retain Enter.
     if (id === "editText" && (ev.target !== this.top || this.state.popup || !this.canEditSelectedText)) return;
@@ -563,11 +589,19 @@ export class Editor extends View {
       case "savedViews":
         this.menu(id);
         break;
+      case "followPortal":
+        if (this.ready && this.selected.length === 1 && this.selected[0].portal)
+          void this.followPortal(this.selected[0].portal);
+        break;
+      case "returnPortal":
+        if (this.ready && this.canReturnPortal) void this.returnPortal();
+        break;
+      case "paperPortal":
       case "paperTrail":
         if (this.ready) {
           if (this.state.sidebar && matchMedia("(max-width: 819px)").matches)
             this.toggleSidebar(false);
-          this.menu("paperTrail");
+          this.menu(id);
         }
         break;
       case "help":

@@ -1,0 +1,75 @@
+.portal {
+  display: grid;
+  gap: 10px;
+  padding: 5px;
+  text-align: left;
+  color: var(--ink, inherit);
+}
+.portal header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-weight: 600;
+}
+.portal header span {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+}
+.portal header svg,
+.portal .create svg {
+  width: 15px;
+  height: 15px;
+}
+.portal header button {
+  width: 26px;
+  min-height: 26px;
+  justify-content: center;
+}
+.portal p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.portal label {
+  display: grid;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.portal small {
+  font-weight: 400;
+  line-height: 1.45;
+  color: var(--muted);
+  font-size: 10.5px;
+}
+.portal input,
+.portal select {
+  width: 100%;
+  height: 34px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--flat);
+  color: var(--ink, inherit);
+  padding: 0 7px;
+  font: inherit;
+}
+.portal input:focus-visible,
+.portal select:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 1px;
+}
+.portal .create {
+  margin-top: 4px;
+  justify-content: space-between;
+  background: var(--soft);
+  font-weight: 600;
+}
+.portal .create:disabled {
+  opacity: 0.46;
+}
+.portal p.error {
+  color: #b7563c;
+}

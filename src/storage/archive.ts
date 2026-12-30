@@ -5,6 +5,7 @@ import {
   type Asset,
   boardSchema,
   boardAssetIds,
+  reidentifyBoard,
   uid,
 } from "../editor/model";
 import { detect } from "../features/media";
@@ -142,11 +143,10 @@ export async function restoreArchive(file: Blob, store: AssetStore) {
     await Promise.all([...map.values()].map((id) => store.remove(id)));
     throw error;
   }
-  board.id = uid();
   board.name = board.name.slice(0, 135) + " (restored)";
   for (const p of board.pages)
     for (const s of p.shapes) if (s.asset) s.asset = map.get(s.asset)!;
   for (const ref of board.paperTrail ?? [])
     if (ref.asset) ref.asset = map.get(ref.asset)!;
-  return board;
+  return reidentifyBoard(board);
 }

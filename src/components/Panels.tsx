@@ -53,6 +53,7 @@ import s from "./Board.module.css";
 import { ShortcutDialog } from "./ShortcutDialog";
 import { PaperTrail } from "./PaperTrail";
 import { PhotoFields, PhotographInspector } from "./PhotoInspector";
+import { PortalPanel } from "./PortalPanel";
 type Props = { e: Editor };
 function Toggle({
   label,
@@ -1069,6 +1070,20 @@ function Actions({ e }: Props) {
   return (
     <>
       <h3>Actions</h3>
+      <button
+        title={e.hint("paperPortal", "Link a paper")}
+        onClick={() => e.menu("paperPortal")}
+      >
+        Link a paper
+      </button>
+      {selected.length === 1 && selected[0].portal && (
+        <button
+          title={e.hint("followPortal", "Open linked paper")}
+          onClick={() => void e.followPortal(selected[0].portal!)}
+        >
+          Open linked paper
+        </button>
+      )}
       <div className={s.actionGrid}>
         <button
           title={e.hint("undo", "Undo")}
@@ -1194,6 +1209,9 @@ export function Panels({ e }: Props) {
             transition={anim}
           >
             {k === "pages" && <Pages e={e} />}
+            {k === "paperPortal" && (
+              <PortalPanel e={e} key={e.board.id + e.pid} />
+            )}
 
             {k === "images" && <Images e={e} />}
             {k === "actions" && <Actions e={e} />}
