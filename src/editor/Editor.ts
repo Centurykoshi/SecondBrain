@@ -1225,7 +1225,13 @@ export class Editor extends View {
     if (!g || g.id !== e.pointerId) return;
     if (g.mode === "marquee" && this.marquee) {
       const m = this.marquee;
-      const candidates = this.index.query(m);
+      // The spatial index includes shadow and tape padding. Marquee input
+      // and object selection must use the same unpadded intersection test.
+      const candidates = this.index.query(m).filter((s) => {
+        const b = bounds(s);
+        return b.x <= m.x + m.w && b.y <= m.y + m.h &&
+          b.x + b.w >= m.x && b.y + b.h >= m.y;
+      });
       // Keep ordinary object marquees untouched, including partial overlaps.
       // Only a deliberate, unmodified, completely blank rectangle is input.
       if (g.areaInput && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey &&
@@ -1235,17 +1241,7 @@ export class Editor extends View {
         this.edit(area, false, true);
         return;
       }
-      const ids = candidates
-        .filter((s) => {
-          const b = bounds(s);
-          return (
-            b.x <= m.x + m.w &&
-            b.y <= m.y + m.h &&
-            b.x + b.w >= m.x &&
-            b.y + b.h >= m.y
-          );
-        })
-        .flatMap((s) => this.group(s));
+      const ids = candidates.flatMap((s) => this.group(s));
       this.select(g.shift ? [...g.ids, ...ids] : ids);
     } else if (g.mode === "eraser" && g.erased.size)
       this.setShapes(this.shapes.flatMap((s) => g.erased.get(s.id) || [s]));

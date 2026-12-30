@@ -2036,3 +2036,14 @@
 @container (max-width: 360px) {
   .voiceAsk {right: -10px;}
 }
+
+/* Leave the native selection editor untouched when dictation is off. */
+.surface:has([data-voice-area]) textarea.areaEditor {
+  outline: 1.5px solid var(--accent-ink);
+  outline-offset: 2px;
+}
+.surface:has([data-voice-area]) textarea.areaPending {
+  opacity: 1;
+  background: color-mix(in srgb, var(--blue) 7%, transparent) !important;
+  caret-color: transparent;
+}

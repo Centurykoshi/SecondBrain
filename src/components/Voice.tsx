@@ -189,7 +189,7 @@ export function Voice({ e }: { e: Editor }) {
           );
       }
     }
-    let timer = window.setTimeout(start, 180);
+    let timer = window.setTimeout(start, e.state.editArea ? 0 : 120);
     return () => {
       window.clearTimeout(timer);
       window.removeEventListener("keydown", cancel, true);
@@ -228,6 +228,9 @@ export function Voice({ e }: { e: Editor }) {
     <div
       className={s.voice}
       data-voice-control=""
+      data-voice-area={
+        mode === "on" && !!target && !!e.state.editArea ? phase : undefined
+      }
       onPointerDown={(ev) => ev.preventDefault()}
     >
       <button

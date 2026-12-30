@@ -84,6 +84,13 @@ export function destination(e: Editor, target: Shape) {
         "textarea[data-voice-editor]",
       );
       if (!area) return;
+      // Commit the first dictated phrase as an editable, autosaved canvas
+      // object. Later phrases keep targeting this ID, even after focus moves.
+      if (e.state.editArea && !area.value && e.state.edit) {
+        created = true;
+        e.finishText(e.state.edit, words);
+        return;
+      }
       // An editor opened by double-click initially selects its whole text.
       const at = area.selectionEnd;
       const insert =

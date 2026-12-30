@@ -37,7 +37,13 @@ test("voice adds text in a blank selection, notes, and independent image caption
   await p.mouse.up();
   await p.getByRole("button", { name: "Enable mic" }).click();
   const area = p.getByLabel("Type in selected area");
-  await expect(area).toHaveValue("A bright afternoon.", { timeout: 7000 });
+  await expect(area).toHaveCSS("opacity", "1");
+  await expect
+    .poll(() => p.evaluate(() => window.paperboard.shapes[0]?.text), {
+      timeout: 7000,
+    })
+    .toBe("A bright afternoon.");
+  await expect(area).toHaveCount(0);
   await p.mouse.click(215, 160);
   await p.getByRole("button", { name: "note", exact: true }).click();
   await p.mouse.click(800, 460);
@@ -68,4 +74,24 @@ test("voice adds text in a blank selection, notes, and independent image caption
   await expect(
     p.getByRole("button", { name: "Enable voice typing" }),
   ).toBeVisible();
+});
+
+test("dragging just outside the painted note keeps a blank dictation target", async ({
+  page: p,
+}) => {
+  await p.goto("/?profile");
+  await p.waitForFunction(() => window.paperboard?.ready);
+  await p.getByRole("button", { name: "note", exact: true }).click();
+  await p.mouse.click(400, 350);
+  await p.getByLabel("Edit text", { exact: true }).fill("Reference");
+  await p.mouse.click(180, 100);
+  await p.mouse.move(525, 300);
+  await p.mouse.down();
+  await p.mouse.move(800, 460, { steps: 6 });
+  await p.mouse.up();
+  await expect(p.getByLabel("Type in selected area")).toBeFocused({
+    timeout: 1200,
+  });
+  await p.keyboard.press("Escape");
+  expect(await p.evaluate(() => window.paperboard.shapes.length)).toBe(1);
 });
