@@ -168,6 +168,7 @@ export class View extends Document {
       : normal;
   }
   camera(c: Camera) {
+    this.cache?.interact();
     if (this.walkState?.board === this.board.id) {
       this.walkState.viewCamera = c;
       this.invalidate();
@@ -217,6 +218,7 @@ export class View extends Document {
     return 1 - (1 - t) ** 3;
   };
   // Overscan dense views so a short pan can reuse the last composite.
+  private overview?: HTMLCanvasElement;
   layer?: {
     image: HTMLCanvasElement;
     cam: Camera;
@@ -246,8 +248,19 @@ export class View extends Document {
       image: (s: Shape) =>
         this.cache.image(
           s.asset!,
-          Math.max(s.w, s.h) * z * d,
-          this.stats.visible > 450 && Math.max(s.w, s.h) * z * d < 256,
+          (Math.max(s.w, s.h) * z * d) /
+            Math.max(
+              0.001,
+              Math.min(s.photo?.crop.w ?? 1, s.photo?.crop.h ?? 1),
+            ),
+          this.stats.visible > 450 &&
+            Math.max(s.w, s.h) * z * d < 256 &&
+            (s.photo?.crop.w ?? 1) >= 0.75 &&
+            (s.photo?.crop.h ?? 1) >= 0.75,
+          Math.hypot(
+            (s.x + s.w / 2) * z + x - this.w / 2,
+            (s.y + s.h / 2) * z + y - this.h / 2,
+          ),
         ),
     };
     if (this.full) {
@@ -281,10 +294,14 @@ export class View extends Document {
           shapes.length > 350 && !this.hidden.size && !this.state.edit;
         let target = c;
         if (dense) {
-          const image = document.createElement("canvas");
-          image.width = Math.ceil((this.w + 2 * margin) * d);
-          image.height = Math.ceil((this.h + 2 * margin) * d);
+          const image = (this.overview ??= document.createElement("canvas"));
+          const width = Math.ceil((this.w + 2 * margin) * d),
+            height = Math.ceil((this.h + 2 * margin) * d);
+          if (image.width !== width) image.width = width;
+          if (image.height !== height) image.height = height;
           target = image.getContext("2d")!;
+          target.resetTransform();
+          target.clearRect(0, 0, width, height);
           target.setTransform(
             d * z,
             0,
@@ -301,6 +318,8 @@ export class View extends Document {
             bg: this.bg,
             dpr: d,
           };
+        } else {
+          this.overview = undefined;
         }
         for (const s of shapes)
           if (!this.hidden.has(s.id)) {
@@ -311,6 +330,7 @@ export class View extends Document {
               !s.flipX &&
               !s.flipY &&
               s.photo.crop.w === 1 &&
+              s.photo.crop.h === 1 &&
               s.photo.brightness === 1 &&
               s.photo.saturation === 1 &&
               s.photo.contrast === 1 &&
@@ -425,6 +445,7 @@ export class View extends Document {
       a.lineTo(v.x + v.w, g.y);
     }
     a.stroke();
+    this.cache.finish();
     this.cache.pump();
     this.stats.paints++;
     this.stats.paint = performance.now() - start;

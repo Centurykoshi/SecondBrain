@@ -776,6 +776,7 @@ export class Editor extends View {
   }
   down = (e: PointerEvent) => {
     if (!this.ready || e.button > 1 || this.walking) return;
+    this.cache?.interact();
     if (this.state.popup || this.state.showStyles) {
       this.menu("");
       return;
@@ -948,6 +949,7 @@ export class Editor extends View {
       return;
     }
     const g = this.gesture;
+    if (g && g.id === e.pointerId) this.cache?.interact();
     if (
       g &&
       g.id === e.pointerId &&
