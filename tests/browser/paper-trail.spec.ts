@@ -241,3 +241,71 @@ test("Paper Trail is an editable unbound shortcut that survives reload", async (
   await p.keyboard.press("Alt+t");
   await expect(p.getByLabel("Paper Trail", { exact: true })).toBeVisible();
 });
+
+test("placed reference behaves as a normal crop-editable photo, can be deleted and re-placed safely", async ({
+  page: p,
+}) => {
+  await ready(p);
+  await openTrail(p);
+  await capture(
+    p,
+    "image",
+    "Crop study",
+    "Keep the center flower.",
+    "https://example.com/study",
+  );
+  await button(p, "Place Crop study on paper").click();
+  await expect(p.getByLabel("Selected reference details")).toBeVisible();
+  const original = await p.evaluate(() =>
+    window.paperboard.shapes.find((s) => s.reference?.title === "Crop study")!,
+  );
+  await button(p, "Close Paper Trail").click();
+  const crop = p.getByRole("slider", { name: "Crop", exact: true });
+  await expect(crop).toBeVisible();
+  await crop.focus();
+  await p.keyboard.press("Home");
+  await expect
+    .poll(() =>
+      p.evaluate(
+        () =>
+          window.paperboard.shapes.find(
+            (s) => s.reference?.title === "Crop study",
+          )?.photo?.crop.w,
+      ),
+    )
+    .toBeLessThan(1);
+  const cropped = await p.evaluate(() =>
+    window.paperboard.shapes.find((s) => s.reference?.title === "Crop study")!,
+  );
+  expect(cropped.asset).toBe(original.asset);
+  expect(cropped.reference).toEqual(original.reference);
+  await p.getByLabel("Infinite canvas").focus();
+  await p.keyboard.press("Delete");
+  await expect
+    .poll(() => p.evaluate(() => window.paperboard.shapes.length))
+    .toBe(0);
+  await openTrail(p);
+  await expect(button(p, "Place Crop study on paper")).toBeVisible();
+  await button(p, "Place Crop study on paper").click();
+  await expect(p.getByLabel("Selected reference details")).toBeVisible();
+  const again = await p.evaluate(() =>
+    window.paperboard.shapes.find((s) => s.reference?.title === "Crop study")!,
+  );
+  expect(again.asset).toBe(original.asset);
+  expect(again.id).not.toBe(original.id);
+  await button(p, "Remove Crop study from trail").click();
+  expect(await p.evaluate(() => window.paperboard.trail.length)).toBe(0);
+  expect(await p.evaluate(() => window.paperboard.shapes[0]?.asset)).toBe(
+    original.asset,
+  );
+  await button(p, "Undo").click();
+  expect(await p.evaluate(() => window.paperboard.trail.length)).toBe(1);
+  expect(
+    await p.evaluate(() =>
+      window.paperboard.trailPlaced(window.paperboard.trail[0].id),
+    ),
+  ).toBe(true);
+  await p.getByLabel("Infinite canvas").focus();
+  await p.keyboard.press("Escape");
+  await expect(p.getByLabel("Paper Trail", { exact: true })).toBeHidden();
+});
