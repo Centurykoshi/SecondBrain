@@ -13,6 +13,7 @@ const fake = vi.hoisted(() => ({
   board: undefined as unknown,
   assets: new Map<string, unknown>(),
   saves: [] as string[],
+  manifests: new Map<string, unknown>(),
 }));
 vi.mock("../../src/storage/local", () => ({
   Local: class {
@@ -31,7 +32,18 @@ vi.mock("../../src/storage/local", () => ({
     async session() {
       return undefined;
     }
-    db = Promise.resolve({ close() {} });
+    db = Promise.resolve({
+      close() {},
+      get: async (_store: string, key: string) => fake.manifests.get(key),
+      transaction: () => ({
+        store: {
+          put: async (value: unknown, key: string) => {
+            fake.manifests.set(key, value);
+          },
+        },
+        done: Promise.resolve(),
+      }),
+    });
   },
 }));
 const ref = {
@@ -50,7 +62,7 @@ const md = (id: string): Media => ({
   thumb: [token],
 });
 type Internal = {
-  media(id: string): Promise<Media>;
+  mediaBatch(ids: string[], repair: boolean): Promise<Media[]>;
   call(query?: string, method?: string, body?: BodyInit): Promise<Response>;
   push(board: Board, revision: number): Promise<number>;
 };
@@ -71,6 +83,7 @@ describe("Paper Trail mock sync", () => {
   beforeEach(() => {
     fake.assets.clear();
     fake.saves.length = 0;
+    fake.manifests.clear();
     fake.board = undefined;
   });
   afterEach(() => vi.unstubAllGlobals());
@@ -81,7 +94,9 @@ describe("Paper Trail mock sync", () => {
       () => {},
     );
     const internals = cloud as unknown as Internal;
-    vi.spyOn(internals, "media").mockImplementation(async (id) => md(id));
+    vi.spyOn(internals, "mediaBatch").mockImplementation(async (ids) =>
+      ids.map(md),
+    );
     const request = vi
       .spyOn(internals, "call")
       .mockImplementation(async (query, method, body) => {
@@ -98,7 +113,75 @@ describe("Paper Trail mock sync", () => {
       });
     expect(await internals.push(specimen(), 7)).toBe(0);
     expect(request).toHaveBeenCalledTimes(1);
-    expect(internals.media).toHaveBeenCalledTimes(2);
+    expect(internals.mediaBatch).toHaveBeenCalledExactlyOnceWith(
+      ["shared", "waiting"],
+      false,
+    );
+  });
+  test("batch media probes deduplicate and never confirm incomplete uploads", async () => {
+    const ids = Array.from({ length: 12 }, (_, i) => "asset-" + i);
+    const thumb = new Blob(["shared thumbnail"]);
+    for (const id of ids)
+      fake.assets.set(id, {
+        id,
+        version: 1,
+        w: 20,
+        h: 10,
+        file: new Blob([id]),
+        thumb,
+      });
+    const cloud = new Cloud(
+      { id: "synthetic", email: "test@example.com" },
+      () => {},
+      () => {},
+    );
+    const internals = cloud as unknown as Internal;
+    const present = new Set<string>();
+    let probes = 0;
+    let rejectSecond = true;
+    let accepted = 0;
+    vi.spyOn(internals, "call").mockImplementation(
+      async (query, method, body) => {
+        if (query === "?missing" && method === "POST") {
+          const digests: string[] = JSON.parse(body as string);
+          expect(new Set(digests).size).toBe(digests.length);
+          expect(digests.length).toBeLessThanOrEqual(9);
+          probes++;
+          return Response.json(
+            digests.filter((digest) => !present.has(digest)),
+          );
+        }
+        expect(method).toBe("PUT");
+        expect(query).toMatch(/^\?part=[0-9a-f]{64}$/);
+        if (rejectSecond && accepted === 1) {
+          rejectSecond = false;
+          throw Error("Interrupted upload");
+        }
+        expect(fake.manifests.size).toBeLessThan(12);
+        const digest = query!.slice(6);
+        expect(present.has(digest)).toBe(false);
+        present.add(digest);
+        accepted++;
+        return new Response(null, { status: 200 });
+      },
+    );
+    await expect(internals.mediaBatch(ids.slice(0, 8), false)).rejects.toThrow(
+      "Interrupted upload",
+    );
+    expect(fake.manifests.size).toBe(0);
+    expect(present.size).toBe(1);
+    expect(
+      (await internals.mediaBatch(ids.slice(0, 8), false)).map((m) => m.id),
+    ).toEqual(ids.slice(0, 8));
+    expect(fake.manifests.size).toBe(8);
+    expect(
+      (await internals.mediaBatch(ids.slice(8), false)).map((m) => m.id),
+    ).toEqual(ids.slice(8));
+    expect(fake.manifests.size).toBe(12);
+    expect(present.size).toBe(13);
+    expect(probes).toBe(3);
+    await internals.mediaBatch(ids.slice(0, 8), false);
+    expect(probes).toBe(3);
   });
   test("mock guest copy carries both the placed and waiting images with the new board", async () => {
     const b = specimen();

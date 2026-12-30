@@ -6,13 +6,44 @@ import {
   boardAssetIds,
   reidentifyBoard,
 } from "../editor/model";
-import { documentSchema, type Media } from "./format";
+import { documentSchema, media as mediaSchema, type Media } from "./format";
 import { detect } from "../features/media";
 
 type Remote = { id: string; name: string; revision: number };
 export type Account = { id: string; email: string };
 const limit = 3145728;
 const pendingKey = "secondbrain.copy";
+const refreshKey = "secondbrain.refresh";
+const mediaBatchSize = 8;
+
+async function bounded<T, R>(
+  items: readonly T[],
+  concurrency: number,
+  work: (item: T) => Promise<R>,
+) {
+  let next = 0;
+  const results: R[] = [];
+  let failed = false;
+  let failure: unknown;
+  const run = async () => {
+    while (!failed && next < items.length) {
+      const i = next++;
+      try {
+        results[i] = await work(items[i]);
+      } catch (err) {
+        failed = true;
+        failure = err;
+      }
+    }
+  };
+  await Promise.all(
+    Array.from({ length: Math.min(concurrency, items.length) }, run),
+  );
+  if (failed) throw failure;
+  return results;
+}
+
+type Prepared = { value: Media; chunks: Map<string, Blob>; fresh: boolean };
 export function copyAfterLogin(account: string, board: string) {
   sessionStorage.setItem(pendingKey, JSON.stringify({ account, board }));
 }
@@ -41,7 +72,16 @@ export class Cloud extends Local {
   ) {
     super(warn, account.id);
   }
-  private async call(query = "", method = "GET", body?: BodyInit) {
+  private ensureOpen() {
+    if (this.closed) throw Error("Cloud session closed");
+  }
+  private async call(
+    query = "",
+    method = "GET",
+    body?: BodyInit,
+    repair = false,
+  ) {
+    this.ensureOpen();
     const r = await fetch("/api/sync" + query, {
       method,
       body,
@@ -49,11 +89,15 @@ export class Cloud extends Local {
       cache: "no-store",
       signal: AbortSignal.timeout(30000),
     });
+    // A confirmed document/part write may be acknowledged in its old
+    // owner-scoped local journal even after closing; never accept stale reads.
+    if (method === "GET") this.ensureOpen();
     if (r.status === 401)
       throw new SyncError("Session expired · Sign in again");
     if (r.status === 413)
       throw new SyncError("Sync limit reached · Saved locally");
-    if (!r.ok && r.status !== 409) throw Error("Sync failed");
+    if (!r.ok && !(repair && (r.status === 409 || r.status === 422)))
+      throw Error("Sync failed");
     return r;
   }
   private show(s: string) {
@@ -65,42 +109,70 @@ export class Cloud extends Local {
   }
   private async index() {
     const rows: Remote[] = await (await this.call()).json();
+    this.ensureOpen();
     this.remote = new Map(rows.map((r) => [r.id, r]));
   }
-  private async media(id: string): Promise<Media> {
+  private async prepareMedia(id: string, repair: boolean): Promise<Prepared> {
+    this.ensureOpen();
     const db = await this.db;
-    const known = await db.get("prefs", "media:" + id);
-    if (known) return known;
+    const known = mediaSchema.safeParse(await db.get("prefs", "media:" + id));
+    if (!repair && known.success && known.data.id === id)
+      return { value: known.data, chunks: new Map(), fresh: false };
     const asset = await this.get(id);
     if (!asset) throw new SyncError("Missing photo · Sync paused");
     const chunks = new Map<string, Blob>();
-    async function split(b: Blob) {
+    const split = async (b: Blob) => {
       const keys: string[] = [];
       for (let i = 0; i < b.size; i += limit) {
+        this.ensureOpen();
         const piece = b.slice(i, i + limit),
           key = await hash(piece);
         keys.push(key);
         chunks.set(key, piece);
       }
       return keys;
-    }
-    const value: Media = {
+    };
+    const value = mediaSchema.parse({
       id,
       w: asset.w,
       h: asset.h,
       file: await split(asset.file),
       thumb: await split(asset.thumb),
       original: asset.original ? await split(asset.original) : undefined,
-    };
-    const missing: string[] = await (
-      await this.call("?missing", "POST", JSON.stringify([...chunks.keys()]))
-    ).json();
-    for (const key of missing)
-      await this.call("?part=" + key, "PUT", chunks.get(key));
-    await db.put("prefs", value, "media:" + id);
-    return value;
+    });
+    return { value, chunks, fresh: true };
+  }
+  private async mediaBatch(ids: string[], repair: boolean): Promise<Media[]> {
+    const prepared = await bounded(ids, 2, (id) =>
+      this.prepareMedia(id, repair),
+    );
+    const chunks = new Map<string, Blob>();
+    for (const item of prepared)
+      for (const [key, blob] of item.chunks) chunks.set(key, blob);
+    if (chunks.size) {
+      const missing: string[] = await (
+        await this.call("?missing", "POST", JSON.stringify([...chunks.keys()]))
+      ).json();
+      this.ensureOpen();
+      if (!Array.isArray(missing) || missing.some((key) => !chunks.has(key)))
+        throw Error("Invalid media response");
+      // Keep PUTs serial: the server locks/quota-checks per owner. Do not
+      // mark any new manifest confirmed until the complete batch succeeds.
+      for (const key of new Set(missing))
+        await this.call("?part=" + key, "PUT", chunks.get(key));
+      this.ensureOpen();
+      const tx = (await this.db).transaction("prefs", "readwrite");
+      await Promise.all([
+        ...prepared
+          .filter((item) => item.fresh)
+          .map(({ value }) => tx.store.put(value, "media:" + value.id)),
+        tx.done,
+      ]);
+    }
+    return prepared.map((item) => item.value);
   }
   private async download(m: Media) {
+    this.ensureOpen();
     if (await this.get(m.id)) return;
     const read = async (keys: string[]) => {
       const pieces: Blob[] = [];
@@ -121,22 +193,41 @@ export class Cloud extends Local {
       thumb: await read(m.thumb),
       original: m.original ? await read(m.original) : undefined,
     };
+    this.ensureOpen();
     await this.save(asset);
+    this.ensureOpen();
     await (await this.db).put("prefs", m, "media:" + m.id);
   }
-  private async push(board: Board, revision: number) {
-    const ids = boardAssetIds(board);
+  private async push(
+    board: Board,
+    revision: number,
+    repair = false,
+  ): Promise<number> {
+    this.ensureOpen();
+    const ids = [...boardAssetIds(board)];
     const assets: Media[] = [];
-    for (const id of ids) assets.push(await this.media(id));
+    for (let i = 0; i < ids.length; i += mediaBatchSize)
+      assets.push(
+        ...(await this.mediaBatch(ids.slice(i, i + mediaBatchSize), repair)),
+      );
     const json = new Blob([JSON.stringify({ board, assets })]);
     const bytes = await new Response(
       json.stream().pipeThrough(new CompressionStream("gzip")),
     ).blob();
     if (json.size > 64000000 || bytes.size > 4000000)
       throw new SyncError("Board too large · Saved locally");
-    const r = await this.call("?rev=" + revision, "POST", bytes);
+    const r = await this.call("?rev=" + revision, "POST", bytes, true);
+    // Server checked ownership/presence of every digest. Recover a stale
+    // local confirmed manifest only on the server's explicit missing-part
+    // rejection, not on each ordinary board edit. Never acknowledge 422.
+    if (r.status === 422) {
+      if (repair) throw new SyncError("Missing photo · Sync paused");
+      return this.push(board, revision, true);
+    }
     if (r.status === 409) return 0;
     const result = await r.json();
+    if (!Number.isSafeInteger(result.revision) || result.revision <= revision)
+      throw Error("Invalid cloud revision");
     this.remote.set(board.id, {
       id: board.id,
       name: board.name,
@@ -157,9 +248,14 @@ export class Cloud extends Local {
           this.repeat = true;
           continue;
         }
+        this.ensureOpen();
         const rev = await this.push(board, row.cloud ?? 0);
-        if (rev) await this.acknowledge(id, row.revision, rev);
+        // The separate reader also owns the acknowledgement handle: an
+        // editor unmount can close the Cloud handle while a confirmed POST
+        // response is arriving. Preserve the exact same owner's revision.
+        if (rev) await reader.acknowledge(id, row.revision, rev);
         else {
+          this.ensureOpen();
           // Another device won the revision race. Keep this edit as a new board
           // and fetch the winning revision when the original is next opened.
           const copy = {
@@ -168,7 +264,7 @@ export class Cloud extends Local {
           };
           const saved = await this.push(copy, 0);
           if (!saved) throw Error("Retry");
-          await this.acknowledge(id, row.revision, row.cloud ?? 0);
+          await reader.acknowledge(id, row.revision, row.cloud ?? 0);
           this.notice = "Saved both versions · Reload";
         }
       }
@@ -176,20 +272,36 @@ export class Cloud extends Local {
       (await reader.db).close();
     }
   }
+  private refreshIntent(id: string, newer: boolean) {
+    try {
+      const key = JSON.stringify([this.account.id, id]);
+      if (newer) sessionStorage.setItem(refreshKey, key);
+      else if (sessionStorage.getItem(refreshKey) === key)
+        sessionStorage.removeItem(refreshKey);
+    } catch {
+      /* unavailable session storage: next start uses network-first */
+    }
+  }
   private async cycle() {
+    if (this.closed) return;
     this.show("Syncing…");
     try {
       do {
         this.repeat = false;
         await this.send();
+        if (this.closed) return;
         await this.index();
+        this.ensureOpen();
         const current = (await this.journal()).find(
           (r) => r.board.id === this.active,
         );
         const newer =
           current &&
           (current.cloud ?? 0) < (this.remote.get(this.active)?.revision ?? 0);
+        this.ensureOpen();
         if (current?.pending) this.repeat = true;
+        if (this.active)
+          this.refreshIntent(this.active, !!this.notice || !!newer);
         this.show(this.notice || (newer ? "New version · Reload" : "Synced"));
       } while (this.repeat && !this.closed);
     } catch (err) {
@@ -247,58 +359,115 @@ export class Cloud extends Local {
     ];
   }
   override async getBoard(id: string) {
-    const local = await super.getBoard(id);
-    const info = (await this.journal()).find((r) => r.board.id === id);
+    this.ensureOpen();
+    const observed = await this.snapshot(id);
+    this.ensureOpen();
     const remote = this.remote.get(id);
-    if (info?.pending || !remote || remote.revision <= (info?.cloud ?? 0))
-      return local;
+    if (
+      observed?.pending ||
+      !remote ||
+      remote.revision <= (observed?.cloud ?? 0)
+    )
+      return observed?.board;
     const r = await this.call("?id=" + encodeURIComponent(id));
     const raw = await new Response(
       r.body!.pipeThrough(new DecompressionStream("gzip")),
     ).json();
     const { board, assets } = documentSchema.parse(raw);
-    if (board.id !== id) throw Error("Wrong board");
-    for (const a of assets) await this.download(a);
-    await super.saveBoard(
-      board,
-      undefined,
-      Number(r.headers.get("x-revision")),
-    );
+    const revision = Number(r.headers.get("x-revision"));
+    this.ensureOpen();
+    if (
+      board.id !== id ||
+      !Number.isSafeInteger(revision) ||
+      revision < remote.revision ||
+      revision <= (observed?.cloud ?? 0)
+    )
+      throw Error("Invalid cloud board revision");
+    await bounded(assets, 3, (a) => this.download(a));
+    this.ensureOpen();
+    await super.saveBoard(board, undefined, revision, {
+      expected: observed,
+      current: () => !this.closed,
+    });
     return board;
   }
   async start() {
     const latest = await this.latest();
+    const cached = latest ? await super.getBoard(latest) : undefined;
     try {
+      this.ensureOpen();
+      let copy: { account: string; board: string } | undefined;
+      let refresh = true;
+      try {
+        const intent = sessionStorage.getItem(pendingKey);
+        copy = intent ? JSON.parse(intent) : undefined;
+        refresh =
+          sessionStorage.getItem(refreshKey) ===
+          JSON.stringify([this.account.id, latest]);
+      } catch {
+        /* unreliable intent storage: preserve network-first */
+      }
+      if (cached && copy?.account !== this.account.id && !refresh) {
+        this.active = cached.id;
+        // Editor.start calls sync after opening/flushing the local session.
+        // That sync indexes only; it does not replace the active document.
+        return cached;
+      }
       await this.index();
-      const intent = sessionStorage.getItem(pendingKey);
-      const copy = intent && JSON.parse(intent);
       if (copy?.account === this.account.id && !this.closed) {
         const guest = new Local(() => {});
         try {
           const b = await guest.getBoard(copy.board);
           if (!b) throw Error("Board not found");
           for (const id of boardAssetIds(b)) {
+            this.ensureOpen();
             const a = await guest.get(id);
             if (!a) throw Error("Missing image");
+            this.ensureOpen();
             await this.save(a);
           }
           const copied = reidentifyBoard(b);
-          if (this.closed) return;
-          await this.saveBoard(copied, await guest.session(copy.board));
+          const session = await guest.session(copy.board);
+          this.ensureOpen();
+          await this.saveBoard(copied, session);
+          this.ensureOpen();
           sessionStorage.removeItem(pendingKey);
           return copied;
         } finally {
           (await guest.db).close();
         }
       }
-      const key = latest ?? this.remote.keys().next().value;
+      const key =
+        latest && (cached || this.remote.has(latest))
+          ? latest
+          : this.remote.keys().next().value;
       if (key) {
         this.active = key;
-        return await this.getBoard(key);
+        const board = await this.getBoard(key);
+        this.ensureOpen();
+        // A pending local edit must still sync before taking the remote.
+        const current = (await this.journal()).find(
+          (row) => row.board.id === key,
+        );
+        this.ensureOpen();
+        this.refreshIntent(
+          key,
+          !!current &&
+            (current.cloud ?? 0) < (this.remote.get(key)?.revision ?? 0),
+        );
+        return board;
       }
     } catch (err) {
+      if (this.closed) throw err;
       this.report(err);
-      if (latest) return super.getBoard(latest);
+      if (latest) {
+        const current = await super.getBoard(latest);
+        this.ensureOpen();
+        if (current) {
+          this.active = current.id;
+          return current;
+        }
+      }
       throw err;
     }
   }

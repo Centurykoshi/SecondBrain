@@ -57,7 +57,7 @@ export class Local implements BoardRepository, AssetStore {
       owner ? "paperboard-account-" + owner : "paperboard",
     );
   }
-  async getBoard(id: string) {
+  protected async snapshot(id: string) {
     const tx = (await this.db).transaction(["boards", "shapes"]);
     const meta: Meta = await tx.objectStore("boards").get(id);
     if (!meta) return;
@@ -83,9 +83,21 @@ export class Local implements BoardRepository, AssetStore {
         board.pages.flatMap((p) => p.shapes.map((s) => [s.id, s] as const)),
       ),
     );
-    return board;
+    return { board, revision, cloud: meta.cloud, pending: meta.pending };
   }
-  async saveBoard(b: Board, session?: Session, received?: number) {
+  async getBoard(id: string) {
+    return (await this.snapshot(id))?.board;
+  }
+  async saveBoard(
+    b: Board,
+    session?: Session,
+    received?: number,
+    receipt?: {
+      expected:
+        { revision: number; cloud?: number; pending?: boolean } | undefined;
+      current: () => boolean;
+    },
+  ) {
     const tx = (await this.db).transaction(
       ["boards", "shapes", "prefs"],
       "readwrite",
@@ -93,6 +105,19 @@ export class Local implements BoardRepository, AssetStore {
     const meta = tx.objectStore("boards"),
       store = tx.objectStore("shapes");
     const old: Meta = await meta.get(b.id);
+    // A remote read began before its network/media awaits. Compare its
+    // captured metadata inside the same read-write transaction that installs
+    // the document; a later local edit/acknowledgement must never be replaced.
+    if (
+      receipt &&
+      (!receipt.current() ||
+        old?.revision !== receipt.expected?.revision ||
+        old?.cloud !== receipt.expected?.cloud ||
+        old?.pending !== receipt.expected?.pending)
+    )
+      throw Error(
+        "Local changes arrived while opening the cloud board. Retry.",
+      );
     if (old?.revision !== this.revisions.get(b.id))
       throw Error(
         "Another tab saved changes. Export a backup before reloading.",
