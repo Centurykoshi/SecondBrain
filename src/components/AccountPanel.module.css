@@ -112,9 +112,17 @@
 }
 .dialog .field {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-content: stretch;
+  align-items: start;
+  padding: 0;
   gap: 6px;
   font-size: 13px;
   font-weight: 500;
+}
+.dialog .field > label {
+  display: block;
+  padding: 0;
 }
 .dialog .field input {
   width: 100%;
@@ -160,6 +168,8 @@
 .dialog .copy {
   display: flex;
   align-items: start;
+  justify-content: flex-start;
+  padding: 0;
   gap: 9px;
   font-size: 12px;
   line-height: 1.5;

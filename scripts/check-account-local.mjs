@@ -120,6 +120,32 @@ async function openAccount(page, signedIn = false) {
   await expect(dialog).toBeVisible(slow);
   return dialog;
 }
+async function checkFormLayout(dialog) {
+  const geometry = await dialog.evaluate((node) => {
+    const field = (name) => node.querySelector('[name="' + name + '"]');
+    const email = field("email").getBoundingClientRect();
+    const password = field("password").getBoundingClientRect();
+    const checkbox = field("copy").getBoundingClientRect();
+    const copyText = field("copy")
+      .closest("label")
+      .querySelector("span")
+      .getBoundingClientRect();
+    return {
+      x: Math.abs(email.left - password.left),
+      width: Math.abs(email.width - password.width),
+      gap: copyText.left - checkbox.right,
+    };
+  });
+  assert(
+    geometry.x <= 1 && geometry.width <= 1,
+    "Email and password fields must align: " + JSON.stringify(geometry),
+  );
+  assert(
+    geometry.gap >= 0 && geometry.gap <= 16,
+    "Copy checkbox text must stay next to the control: " +
+      JSON.stringify(geometry),
+  );
+}
 async function login(page, dialog, create = false) {
   await dialog.locator('[name="email"]').fill(email);
   await dialog.locator('[name="password"]').fill(password);
@@ -157,6 +183,7 @@ try {
   await expect(
     dialog.getByText("Google sign-in is not set up yet."),
   ).toBeVisible();
+  await checkFormLayout(dialog);
   await page.screenshot({ path: "evidence/account-sign-in-desktop.png" });
   await pass.fill(password);
   await button(dialog, "Show password").click();
@@ -260,6 +287,7 @@ try {
   await expect(
     mobileDialog.getByText("Use at least 10 characters."),
   ).toBeVisible();
+  await checkFormLayout(mobileDialog);
   await phone.screenshot({ path: "evidence/account-create-mobile.png" });
   await button(mobileDialog, "Continue without an account").tap();
   await expect(mobileDialog).toBeHidden();
@@ -286,6 +314,7 @@ try {
   await rename(g, "Google guest remains local");
   const googleDialog = await openAccount(g);
   await expect(button(googleDialog, "Continue with Google")).toBeEnabled();
+  await checkFormLayout(googleDialog);
   await g.screenshot({
     path: "evidence/account-google-configured-synthetic.png",
   });
