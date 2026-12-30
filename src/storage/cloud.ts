@@ -45,6 +45,10 @@ export class Cloud extends Local {
     });
     if (r.status === 401)
       throw new SyncError("Session expired · Sign in again");
+    if (r.status === 507)
+      throw new SyncError("8 GB cloud limit reached · Saved locally");
+    if (r.status === 429)
+      throw new SyncError(method === "GET" ? "Cloud read limit reached" : "Cloud write limit reached · Saved locally");
     if (r.status === 413)
       throw new SyncError("Sync limit reached · Saved locally");
     if (!r.ok && r.status !== 409) throw Error("Sync failed");
