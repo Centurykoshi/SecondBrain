@@ -475,3 +475,47 @@ test("mobile Actions opens a real text input and appends a native clipboard past
   await expect(input).toHaveCount(0);
   expect(await p.evaluate(() => window.paperboard.shapes.map(s => s.text))).toEqual(["Mobile note dictated"]);
 });
+
+
+test("custom Enter shortcut preserves focused native controls and IME events", async ({ page: p }) => {
+  await ready(p);
+  await button(p, "Menu").click();
+  await button(p, "Keyboard shortcuts").click();
+  const change = button(p, "Change Draw shortcut");
+  await change.click();
+  // Some IMEs report 229 without setting isComposing.
+  await change.dispatchEvent("keydown", { key: "Enter", keyCode: 229, isComposing: false });
+  await expect(p.getByRole("dialog")).not.toContainText("already used by Edit selected text");
+  await p.keyboard.press("Enter");
+  await expect(p.getByRole("dialog")).toContainText("already used by Edit selected text");
+  await button(p, "Reassign").click();
+  await expect(change).toContainText("Enter");
+  await button(p, "Close shortcuts").click();
+
+  const sidebar = button(p, "Toggle sidebar");
+  const before = await sidebar.getAttribute("aria-expanded");
+  await sidebar.focus();
+  await p.keyboard.press("Enter");
+  await expect(sidebar).toHaveAttribute("aria-expanded", before === "true" ? "false" : "true");
+  expect(await tool(p)).toBe("select");
+
+  const canvas = p.locator("canvas[aria-label='Infinite canvas']");
+  await canvas.focus();
+  await canvas.dispatchEvent("keydown", { key: "Enter", keyCode: 229, isComposing: false });
+  expect(await tool(p)).toBe("select");
+  await p.keyboard.press("Enter");
+  expect(await tool(p)).toBe("draw");
+
+  // A native input retains normal typing even when Enter belongs to Draw.
+  await button(p, "text").click();
+  await p.mouse.click(680, 300);
+  const input = p.getByRole("textbox", { name: "Edit text", exact: true });
+  await input.fill("First");
+  await p.keyboard.press("Enter");
+  await p.keyboard.insertText("Second");
+  await expect(input).toHaveValue("First\nSecond");
+  expect(await tool(p)).not.toBe("draw");
+  await p.keyboard.press("Control+Enter");
+  await expect(input).toHaveCount(0);
+  expect(await p.evaluate(() => window.paperboard.shapes[0].text)).toBe("First\nSecond");
+});

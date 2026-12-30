@@ -397,6 +397,7 @@ export class Editor extends View {
     if (
       ev.defaultPrevented ||
       ev.isComposing ||
+      ev.keyCode === 229 ||
       keyboardDialogs.includes(this.state.popup)
     )
       return;
@@ -410,6 +411,15 @@ export class Editor extends View {
       return;
     }
     if (this.typing(ev)) return;
+    // Bare Enter is assignable, but focused controls must retain their own
+    // keyboard activation regardless of which canvas command owns the key.
+    if (
+      k === "enter" &&
+      !ev.ctrlKey && !ev.metaKey && !ev.altKey && !ev.shiftKey &&
+      ev.target instanceof Element &&
+      ev.target.closest("button,a[href],summary,[role=button],[role=link],[role=menuitem],[role=option],[role=tab],[role=checkbox],[role=radio],[role=switch]")
+    )
+      return;
     if (
       ev.code === "Space" &&
       ev.target instanceof HTMLButtonElement &&

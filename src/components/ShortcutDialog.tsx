@@ -199,6 +199,7 @@ export function ShortcutDialog({ e }: { e: Editor }) {
       }}
       onKeyDown={(ev) => {
         ev.stopPropagation();
+        if (ev.nativeEvent.isComposing || ev.nativeEvent.keyCode === 229) return;
         if (ev.key === "Escape") {
           ev.preventDefault();
           if (record || confirmReset) listen();
@@ -209,8 +210,7 @@ export function ShortcutDialog({ e }: { e: Editor }) {
           !record ||
           ev.key === "Tab" ||
           (ev.key === "Enter" && !(ev.target instanceof HTMLButtonElement && ev.target.hasAttribute("data-recording"))) ||
-          ev.target instanceof HTMLSelectElement ||
-          ev.nativeEvent.isComposing
+          ev.target instanceof HTMLSelectElement
         )
           return;
         if (
