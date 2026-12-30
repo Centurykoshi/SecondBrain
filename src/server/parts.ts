@@ -1,3 +1,4 @@
+import { reserveR2, reserveRead } from "./quota";
 import { AwsClient } from "aws4fetch";
 import { createHash } from "node:crypto";
 import { pool } from "./auth";
@@ -15,7 +16,7 @@ const r2 =
         secretAccessKey,
         service: "s3",
         region: "auto",
-        retries: 2,
+        retries: 0,
       })
     : null;
 const path = (owner: string, digest: string) =>
@@ -30,7 +31,9 @@ export async function readPart(owner: string, digest: string) {
   let bytes = rows[0].payload;
   if (!bytes) {
     if (!r2) throw Error("Missing storage configuration");
-    const result = await r2.fetch(path(owner, digest));
+    const denied = await reserveRead();
+    if (denied) return denied;
+    const result = await r2.fetch(path(owner, digest), { redirect: "error" });
     if (!result.ok) throw Error("Media unavailable");
     bytes = result.body;
   }
@@ -68,11 +71,21 @@ export async function writePart(owner: string, digest: string, data: Buffer) {
         if (Number(used.rows[0].total) + data.length > 100 * 1024 * 1024)
           return new Response(null, { status: 413 });
       } else {
+        const denied = await reserveR2(db, data.length);
+        if (denied) return denied;
+        await db.query("commit");
+        done = true;
         const result = await r2.fetch(path(owner, digest), {
           method: "PUT",
+          redirect: "error",
           body: new Uint8Array(data),
         });
         if (!result.ok) throw Error("Storage failed");
+        await db.query(
+          "insert into sb_part(owner_id,digest,bytes,payload) values ($1,$2,$3,null) on conflict do nothing",
+          [owner, digest, data.length],
+        );
+        return new Response(null, { status: 204 });
       }
       await db.query(
         "insert into sb_part(owner_id,digest,bytes,payload) values ($1,$2,$3,$4)",
