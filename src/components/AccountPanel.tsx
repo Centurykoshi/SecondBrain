@@ -1,34 +1,121 @@
+"use client";
 import { useState, useLayoutEffect, useRef } from "react";
-import { Cloud, CloudOff, X, LogIn, RefreshCw, LogOut } from "lucide-react";
+import {
+  Cloud,
+  CloudOff,
+  X,
+  LogIn,
+  RefreshCw,
+  LogOut,
+  Eye,
+  EyeOff,
+} from "lucide-react";
 import { copyAfterLogin } from "../storage/cloud";
 import type { Editor } from "../editor/Editor";
 import s from "./Board.module.css";
+import a from "./AccountPanel.module.css";
 
-export function AccountPanel({ e }: { e: Editor }) {
+function GoogleMark() {
+  // Google G mark, in its standard brand colors, on neutral button.
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 48 48"
+      xmlns="http://www.w3.org/2000/svg"
+    >
+      <path
+        fill="#4285F4"
+        d="M43.6 24.45c0-1.38-.12-2.71-.35-4H24v7.58h11a9.4 9.4 0 0 1-4.1 6.17v5h6.62c3.85-3.55 6.08-8.77 6.08-14.75Z"
+      />
+      <path
+        fill="#34A853"
+        d="M24 44c5.51 0 10.13-1.82 13.5-4.94l-6.6-5.13c-1.82 1.22-4.16 1.95-6.9 1.95-5.33 0-9.86-3.59-11.48-8.42H5.71v5.29A20 20 0 0 0 24 44Z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M12.52 27.46A12 12 0 0 1 11.9 24c0-1.2.22-2.37.62-3.46v-5.29H5.71A20 20 0 0 0 4 24c0 3.15.76 6.13 1.71 8.75Z"
+      />
+      <path
+        fill="#EA4335"
+        d="M24 12.12c3 0 5.67 1.03 7.78 3.05l5.84-5.84C34.1 6.05 29.51 4 24 4A20 20 0 0 0 5.71 15.25l6.81 5.29C14.14 15.71 18.67 12.12 24 12.12Z"
+      />
+    </svg>
+  );
+}
+
+type Props = {
+  e: Editor;
+  googleEnabled?: boolean;
+  googleError?: boolean;
+  onGoogleErrorDismiss?: () => void;
+};
+export function AccountPanel({
+  e,
+  googleEnabled = false,
+  googleError = false,
+  onGoogleErrorDismiss,
+}: Props) {
   const ref = useRef<HTMLDialogElement>(null);
-  const [create, setCreate] = useState(false),
-    [busy, setBusy] = useState(false),
-    [error, setError] = useState("");
+  const emailRef = useRef<HTMLInputElement>(null);
+  const passRef = useRef<HTMLInputElement>(null);
+  const pending = useRef(false);
+  const [create, setCreate] = useState(false);
+  const [reveal, setReveal] = useState(false);
+  const [busy, setBusy] = useState<
+    "email" | "google" | "sync" | "signout" | null
+  >(null);
+  const [error, setError] = useState(
+    googleError
+      ? "Google sign-in was not completed. Try again, or use the email method if you already have an account."
+      : "",
+  );
   const cloud = e.cloud,
     status = e.state.sync;
   const close = () => {
-    if (!busy) e.menu("");
+    if (!pending.current) {
+      onGoogleErrorDismiss?.();
+      e.menu("");
+    }
   };
   useLayoutEffect(() => {
     const dialog = ref.current!;
+    const previous = document.activeElement as HTMLElement | null;
     dialog.showModal();
-    return () => dialog.close();
-  }, []);
-  async function submit(form?: FormData) {
-    if (busy) return;
-    setBusy(true);
+    if (!googleError) emailRef.current?.focus();
+    return () => {
+      dialog.close();
+      if (previous?.isConnected) previous.focus();
+    };
+  }, [googleError]);
+
+  async function begin(action: NonNullable<typeof busy>) {
+    if (pending.current) return false;
+    pending.current = true;
+    setBusy(action);
     setError("");
+    if (e.state.edit || e.busy)
+      throw Error("Finish editing or importing first.");
+    await e.flush();
+    if ((e.failed || e.repo.volatile) && !cloud)
+      throw Error("Save a backup before switching accounts.");
+    return true;
+  }
+  function fail(err: unknown) {
+    setError(
+      err instanceof Error ? err.message : "Connection failed. Try again.",
+    );
+    pending.current = false;
+    setBusy(null);
+  }
+  function reload() {
     try {
-      if (e.state.edit || e.busy)
-        throw Error("Finish editing or importing first.");
-      await e.flush();
-      if ((e.failed || e.repo.volatile) && !cloud)
-        throw Error("Save a backup before switching accounts.");
+      localStorage.setItem("sb-session-change", String(Date.now()));
+    } catch {}
+    location.reload();
+  }
+  async function submit(form?: FormData) {
+    try {
+      if (!(await begin(cloud ? "signout" : "email"))) return;
       if (cloud) await cloud.sync();
       const email = String(form?.get("email") ?? "").trim();
       const action = cloud
@@ -53,31 +140,80 @@ export function AccountPanel({ e }: { e: Editor }) {
         throw Error(
           response.status === 429
             ? "Too many attempts. Try again later."
-            : cloud
-              ? "Could not sign out. Try again."
-              : create
-                ? "Could not create this account. Check the email or try signing in."
-                : "Email or password did not match.",
+            : response.status >= 500
+              ? "The account service is unavailable. Try again later."
+              : cloud
+                ? "Could not sign out. Try again."
+                : create
+                  ? "Could not create an account. Check your email or try signing in."
+                  : "Email or password did not match.",
         );
       if (form?.has("copy")) {
         const result = await response.json();
         if (result.user?.id) copyAfterLogin(result.user.id, e.board.id);
       }
-      try {
-        localStorage.setItem("sb-session-change", String(Date.now()));
-      } catch {}
-      location.reload();
+      reload();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Connection failed.");
-      setBusy(false);
+      fail(err);
     }
+  }
+  async function google() {
+    if (!googleEnabled) return;
+    try {
+      if (!(await begin("google"))) return;
+      const response = await fetch("/api/auth/sign-in/social", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ provider: "google" }),
+      });
+      if (!response.ok)
+        throw Error(
+          response.status === 429
+            ? "Too many attempts. Try again later."
+            : "Google sign-in is unavailable. Try email instead.",
+        );
+      const result = await response.json();
+      const next = new URL(result.url);
+      if (
+        next.origin !== "https://accounts.google.com" ||
+        next.pathname !== "/o/oauth2/v2/auth" ||
+        next.username ||
+        next.password
+      )
+        throw Error("Could not open Google sign-in. Try again.");
+      // The provider is reached only on explicit click. Guest data stays local.
+      location.assign(next.href);
+    } catch (err) {
+      fail(err);
+    }
+  }
+  async function sync() {
+    if (!cloud) return;
+    try {
+      if (!(await begin("sync"))) return;
+      await cloud.sync();
+      pending.current = false;
+      setBusy(null);
+      if (e.state.sync.includes("Reload")) location.reload();
+    } catch (err) {
+      fail(err);
+    }
+  }
+  function switchMode() {
+    if (passRef.current) passRef.current.value = "";
+    setReveal(false);
+    setCreate(!create);
+    setError("");
+    emailRef.current?.focus();
   }
   return (
     <dialog
-      className={s.accountPanel}
+      className={a.dialog}
       data-popup=""
       ref={ref}
       aria-labelledby="account-heading"
+      aria-describedby="account-subtitle"
+      aria-busy={!!busy}
       onCancel={(ev) => {
         ev.preventDefault();
         close();
@@ -85,100 +221,159 @@ export function AccountPanel({ e }: { e: Editor }) {
       onKeyDown={(ev) => ev.stopPropagation()}
     >
       <header>
-        <Cloud />
-        <b id="account-heading">
-          {cloud ? "Your account" : create ? "Create account" : "Sign in"}
-        </b>
-        <button disabled={busy} onClick={close} aria-label="Close account">
+        <span className={a.brandIcon}>
+          <Cloud aria-hidden="true" />
+        </span>
+        <h2 id="account-heading">
+          {cloud
+            ? "Your account"
+            : create
+              ? "Create an account"
+              : "Welcome back"}
+        </h2>
+        <button
+          className={a.close}
+          disabled={!!busy}
+          onClick={close}
+          aria-label="Close account"
+        >
           <X />
         </button>
       </header>
+      <p className={a.subtitle} id="account-subtitle">
+        {cloud
+          ? "Keep your boards and images in sync across your devices."
+          : create
+            ? "Make your ideas available across devices."
+            : "Sign in to access your boards on any device."}
+      </p>
+      {error && (
+        <p className={a.error} role="alert">
+          {error}
+        </p>
+      )}
       {cloud ? (
         <>
-          <strong>{cloud.account.email}</strong>
-          <p>
-            {status}. Signed-in boards sync between devices. Sign out to return
-            to your local guest boards.
+          <div className={a.accountInfo}>
+            <strong>{cloud.account.email}</strong>
+            <span className={a.caption}>{status}</span>
+          </div>
+          <div className={a.accountActions}>
+            <button className={a.primary} disabled={!!busy} onClick={sync}>
+              <RefreshCw />{" "}
+              {busy === "sync"
+                ? "Syncing…"
+                : status.includes("Reload")
+                  ? "Load latest boards"
+                  : "Sync now"}
+            </button>
+            <button disabled={!!busy} onClick={() => submit()}>
+              <LogOut /> {busy === "signout" ? "Signing out…" : "Sign out"}
+            </button>
+          </div>
+          <p className={a.caption}>
+            {status !== "Synced"
+              ? "Unsynced edits stay in this browser until you sign back in and sync."
+              : "Signing out returns you to your local guest boards."}
           </p>
-          <button
-            className={s.blue}
-            disabled={busy}
-            onClick={async () => {
-              setBusy(true);
-              await e.flush();
-              await cloud.sync();
-              setBusy(false);
-              if (e.state.sync.includes("Reload")) location.reload();
-            }}
-          >
-            <RefreshCw />{" "}
-            {status.includes("Reload") ? "Load latest boards" : "Sync now"}
-          </button>
-          <button disabled={busy} onClick={() => submit()}>
-            <LogOut />
-            Sign out
-          </button>
-          {status !== "Synced" && (
-            <p>
-              Unsynced edits stay in this browser until you sign back in and
-              sync.
-            </p>
-          )}
         </>
       ) : (
         <>
-          <p>
-            Access your boards and images on other devices. Guest boards stay on
-            this device.
+          <button
+            type="button"
+            className={a.google}
+            disabled={!!busy || !googleEnabled}
+            onClick={google}
+            aria-describedby="google-note"
+          >
+            <GoogleMark />{" "}
+            {busy === "google" ? "Opening Google…" : "Continue with Google"}
+          </button>
+          <p className={a.googleNote} id="google-note">
+            {googleEnabled
+              ? "Guest boards remain on this device when using Google."
+              : "Google sign-in is not set up yet."}
           </p>
+          <div className={a.divider}>or use email</div>
           <form
             onSubmit={(ev) => {
               ev.preventDefault();
               void submit(new FormData(ev.currentTarget));
             }}
           >
-            <label>
+            <label className={a.field}>
               Email
               <input
+                ref={emailRef}
                 required
                 type="email"
                 name="email"
                 autoComplete="email"
                 placeholder="you@example.com"
+                disabled={!!busy}
               />
             </label>
-            <label>
-              Password
-              <input
-                type="password"
-                required
-                minLength={10}
-                maxLength={128}
-                autoComplete={create ? "new-password" : "current-password"}
-                name="password"
-                placeholder="At least 10 characters"
-              />
+            <div className={a.field}>
+              <label htmlFor="account-password">Password</label>
+              <span className={a.passwordBox}>
+                <input
+                  id="account-password"
+                  ref={passRef}
+                  type={reveal ? "text" : "password"}
+                  required
+                  minLength={10}
+                  maxLength={128}
+                  autoComplete={create ? "new-password" : "current-password"}
+                  name="password"
+                  disabled={!!busy}
+                  aria-describedby={create ? "password-hint" : undefined}
+                />
+                <button
+                  type="button"
+                  className={a.reveal}
+                  aria-label={reveal ? "Hide password" : "Show password"}
+                  aria-pressed={reveal}
+                  disabled={!!busy}
+                  onClick={() => setReveal(!reveal)}
+                >
+                  {reveal ? (
+                    <EyeOff aria-hidden="true" />
+                  ) : (
+                    <Eye aria-hidden="true" />
+                  )}
+                </button>
+              </span>
+              {create && (
+                <span id="password-hint" className={a.hint}>
+                  Use at least 10 characters.
+                </span>
+              )}
+            </div>
+            <label className={a.copy}>
+              <input type="checkbox" name="copy" disabled={!!busy} />{" "}
+              <span>Copy this guest board to my account</span>
             </label>
-            <label className={s.copyOption}>
-              <input type="checkbox" name="copy" />
-              Copy this guest board to my account
-            </label>
-            <button disabled={busy} className={s.blue}>
-              {busy ? "Please wait…" : create ? "Create account" : "Sign in"}
+            <button type="submit" className={a.primary} disabled={!!busy}>
+              {busy === "email"
+                ? create
+                  ? "Creating account…"
+                  : "Signing in…"
+                : create
+                  ? "Create account"
+                  : "Sign in"}
             </button>
           </form>
-          <button
-            disabled={busy}
-            onClick={() => {
-              setCreate(!create);
-              setError("");
-            }}
-          >
-            {create ? "Already registered? Sign in" : "Create account"}
+          <div className={a.switch}>
+            {create ? "Already have an account?" : "New here?"}
+            <button type="button" disabled={!!busy} onClick={switchMode}>
+              {create ? "Sign in" : "Create account"}
+            </button>
+          </div>
+          <button className={a.guest} disabled={!!busy} onClick={close}>
+            Continue without an account
           </button>
         </>
       )}
-      {error && <p role="alert">{error}</p>}
     </dialog>
   );
 }

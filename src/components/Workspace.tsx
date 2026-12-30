@@ -45,9 +45,13 @@ const tools = [
 export default function Workspace({
   account,
   accountsEnabled = false,
+  googleEnabled = false,
+  initialGoogleError = false,
 }: {
   account?: Account;
   accountsEnabled?: boolean;
+  googleEnabled?: boolean;
+  initialGoogleError?: boolean;
 }) {
   const [e] = useState(() => new Editor(account, accountsEnabled));
   const u = useStore(e.ui);
@@ -65,6 +69,19 @@ export default function Workspace({
       ),
     [e],
   );
+  const [googleError, setGoogleError] = useState(initialGoogleError);
+  const checkedGoogleResult = useRef(false);
+  useLayoutEffect(() => {
+    if (checkedGoogleResult.current || !e.ready) return;
+    checkedGoogleResult.current = true;
+    const url = new URL(location.href);
+    if (url.searchParams.get("authError") !== "google") return;
+    url.searchParams.delete("authError");
+    url.searchParams.delete("error");
+    url.searchParams.delete("error_description");
+    history.replaceState(history.state, "", url.href);
+    if (initialGoogleError && accountsEnabled && !e.cloud) e.menu("account");
+  }, [e, u.version, accountsEnabled, initialGoogleError]);
   const { tool, popup, zoom, notice, status, dark, sidebar, showStyles } = u;
   useLayoutEffect(() => {
     e.resizeView();
@@ -234,7 +251,14 @@ export default function Workspace({
             ?
           </button>
           <Panels e={e} />
-          {popup === "account" && <AccountPanel e={e} />}
+          {popup === "account" && (
+            <AccountPanel
+              e={e}
+              googleEnabled={googleEnabled}
+              googleError={googleError}
+              onGoogleErrorDismiss={() => setGoogleError(false)}
+            />
+          )}
           {popup === "savedViews" && e.ready && <SavedViewsPanel e={e} />}
           {popup === "searchAll" && e.ready && <SearchPanel e={e} />}
           {account && !e.ready && (
