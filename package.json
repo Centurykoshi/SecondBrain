@@ -1,0 +1,42 @@
+{
+  "name": "second-brain",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev --webpack",
+    "build": "next build --webpack",
+    "start": "next start",
+    "lint": "eslint src tests",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run tests/unit",
+    "e2e": "npm run portable && playwright test --grep-invert benchmarks",
+    "portable": "node portable.mjs",
+    "benchmark": "BENCH=1 playwright test bench"
+  },
+  "dependencies": {
+    "fflate": "^0.8.4",
+    "idb": "^8.0.4",
+    "lucide-react": "^1.96.0",
+    "motion": "^15.0.3",
+    "next": "^16.5.3",
+    "perfect-freehand": "^1.2.3",
+    "rbush": "^4.0.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "zod": "^4.6.7",
+    "zustand": "^5.1.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1",
+    "@types/node": "^26.6.12",
+    "@types/rbush": "^4.0.0",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "esbuild": "^0.28.2",
+    "eslint": "^9.39.5",
+    "eslint-config-next": "^16.5.3",
+    "prettier": "^3.10.3",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  }
+}

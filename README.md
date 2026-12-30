@@ -1,0 +1,78 @@
+# Second Brain
+
+Second Brain is a laptop whiteboard for collecting references, marking up photos and exporting a composition. Board content stays in this browser. There is no account, remote media service, tldraw dependency or application backend.
+
+## Workspace
+
+Click the sidebar icon or the three dots beside the page title. Search recent boards by name, create a file, or open **Manage** to import images and transfer editable backups. Click the current board title to rename it. On a narrow screen the sidebar temporarily covers the canvas. On desktop the workspace sits beside the canvas.
+
+Fresh workspaces use a long horizontal wooden clip. Select a photo and choose **Clip → Natural wood** for the short vertical peg. Existing boards retain their own photo defaults. S, M, L and XL remain available in drawing mode.
+
+## Open immediately
+
+Run `npm run portable` after installing dependencies to generate Second-Brain.html or download the standalone copy. Keep the HTML file in a stable location and open it in desktop Chromium. The file includes the React interface, styles and editor. It runs without a connection and uses the main-thread image encoder. A browser's file preview may block scripts, downloads or local storage. Open the downloaded file in the browser itself.
+
+Boards belong to the current browser profile and origin. A file URL, localhost and another browser can have different databases. Clearing site data can permanently remove boards. Use **Share → Editable backup** to save a portable copy, then **Sidebar → Manage → Restore backup** to import a new board. The original stays available in the sidebar. The .paperboard file is an unencrypted ZIP containing a manifest, board JSON and every referenced photo, including originals if retained. A backup also includes trashed pages. Share a flattened export if someone should see only the crop.
+
+## Run the Next.js source
+
+Use Node 24 and npm. From the extracted project directory run
+
+```sh
+npm ci
+npm run dev -- -H 127.0.0.1
+```
+
+Open http://127.0.0.1:3000. For the optimized preview, stop development mode and run
+
+```sh
+npm run build
+npm run start -- -H 127.0.0.1 -p 3000
+```
+
+The Next.js version uses a worker for supported image imports. It requires the local server to reopen. No secrets, external assets, API keys or service setup are needed. To regenerate the downloadable single-file version, run `npm run portable`.
+
+## First board
+
+1. Paste a screenshot, drag JPEG, PNG or WebP files onto the canvas or choose the image tool. A batch is one undo step. Undo or Delete during processing cancels the pending batch.
+2. Press V to select. Shift-click or drag a marquee for multiple objects. Drag a corner to resize, the round handle to rotate, and hold Alt to stretch a photo. Use the four-square button next to the page for grouping, ordering, locks, flips, alignment and distribution. Hold Ctrl or Command during a move to bypass snapping.
+3. D draws, P selects pencil, Shift D highlights and E erases. The eraser panel switches between whole objects and stroke splitting. Under More, choose geometry, outlines and frames. Start or end an arrow over an object to bind it.
+4. Use T for text or N for a note. Double-click to edit again. Enter adds a line, Ctrl or Command + Enter finishes, and Escape cancels editing. Select the finished item to format it.
+5. Use the wheel to zoom, Space-drag to pan, or enable trackpad scrolling in Settings. Shift 1 fits the page, Shift 2 fits selection and 0 resets magnification. The lower-left percentage opens the zoom controls. Press ? for shortcuts.
+6. Choose **More → Story Frame** or press S. Drag opposite corners on the board, then reposition or resize the brackets. Choose a preset, texture and clip options. Export PNG, JPEG or WebP. Copy writes a PNG when permitted. JPEG uses white behind transparent areas. Escape returns to selection.
+7. Use **Sidebar → Settings → Images** for future photos. Select an existing photo for its own crop, clip, filters, shadow and border. Scroll the panel for all controls. Copy raw photo excludes decoration and adjustments. Enable Keep original before import if the source pixels are needed later.
+
+## Local data and performance
+
+- Standard references target 200,000 bytes and a 1600 px long side. The high-quality option allows 1.25 MB and 3200 px. Small suitable inputs can be reused. Thumbnails and previews have 20 KB and 80 KB ceilings. Quality changes apply to future imports.
+- The image limit is 80 MB, 64 megapixels and a 32,000 px maximum edge. Exports are limited to 32 megapixels. Custom edges can be 1–8192 px. Restore accepts this app's uncompressed archive format, up to 320 MiB, with up to 64 MB of board JSON. Do not recompress the ZIP.
+- IndexedDB transactions write changed shape records and page membership together. Undo retains up to 80 in-session snapshots. A competing board revision triggers a warning. Keep one editing tab open per board and export a backup before resolving a conflict. Storage denial leaves an unsaved session.
+- The 128 MiB budget covers cached decoded bitmaps. It excludes working canvases, encoder scratch memory, export, history and browser overhead. The overview uses smaller images, reduced detail and a reusable canvas with a 96 px margin. Initial loading and large zoom changes cost more than cached pans.
+
+## Verification
+
+```sh
+npm ci
+npx playwright install chromium
+npm run build
+npm run typecheck
+npm run lint
+npm test
+npm run e2e
+npm run benchmark
+```
+
+The benchmark script uses a POSIX shell. On Windows PowerShell set `$env:BENCH='1'` and run `npx playwright test bench`. To use an installed Chromium binary set CHROMIUM_PATH. Tests start a production server on loopback port 3100. They use disposable profiles and write captures and measurements under evidence. The profile query parameter exposes the editor instance to local tests.
+
+## Project guide
+
+- src/app contains the Next.js App Router shell. src/components holds React controls and CSS Modules.
+- src/editor contains the document model, history, camera, geometry, spatial index, pointer and keyboard handling and Canvas 2D rendering.
+- src/features contains photo attachments, media preparation, bitmap caching and export. src/workers runs the encoder away from the UI where supported.
+- src/storage contains browser repositories, IndexedDB upgrades and archive validation. tests covers geometry, ink, history, archive recovery, UI and performance.
+
+## Visual references and sample media
+
+The layout reference is the light editor from the [May 2024 tldraw release](https://tldraw.dev/blog/release-notes-20240502). The screenshot's illustration is not part of the app. The live editor was checked for interaction context. Second Brain uses its own Canvas 2D implementation with Lucide icons.
+
+The test photograph is the scikit-learn flower.jpg example, credited in its distributed metadata to danielbuechele, [Flickr source](https://www.flickr.com/photos/vultilion/6056698931/sizes/z/in/photostream/), [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/). Cropped and annotated versions appear in the screenshots and sample export. The test fixture is separate from the blank app. See tests/fixtures/ATTRIBUTION.txt.

@@ -1,0 +1,13 @@
+import type { Photo } from "./model";
+import { clamp } from "./numbers";
+
+export function railBounds(w: number, h: number, p: Photo) {
+  const width = Math.min(w * 0.94, w * 0.48 * p.size);
+  const height = Math.min(width * 0.128, Math.min(w, h) * p.size * 0.062);
+  const x = clamp(
+    w * { Left: 0.16, Center: 0.5, Right: 0.84 }[p.place] - width / 2,
+    w * 0.03,
+    w * 0.97 - width,
+  );
+  return { x, y: -height * 0.44, w: width, h: height };
+}
