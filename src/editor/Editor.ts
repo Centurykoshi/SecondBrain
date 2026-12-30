@@ -79,6 +79,12 @@ const keyboardDialogs = [
   "searchAll",
   "savedViews",
 ];
+// Keep the exact drawing point visible against both light and dark artwork.
+const outlinedCursor = 'url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2225%22%20height%3D%2225%22%20stroke-linecap%3D%22round%22%3E%3Cpath%20stroke%3D%22%23171717%22%20stroke-width%3D%223%22%20d%3D%22M12.5%202.5V9%20M12.5%2016V22.5%20M2.5%2012.5H9%20M16%2012.5H22.5%22%2F%3E%3Cpath%20stroke%3D%22white%22%20d%3D%22M12.5%202.5V9%20M12.5%2016V22.5%20M2.5%2012.5H9%20M16%2012.5H22.5%22%2F%3E%3C%2Fsvg%3E") 12 12, crosshair';
+export function drawingCursor(tool: Tool) {
+  return tool === "pencil" || tool === "draw" ? outlinedCursor : "crosshair";
+}
+
 export class Editor extends View {
   cloud?: Cloud;
   constructor(
@@ -1013,7 +1019,7 @@ export class Editor extends View {
                 ? !e.shiftKey && this.insideSelection(point, rect) ? "move" : "default"
                 : this.state.tool === "text"
                   ? "text"
-                  : "crosshair";
+                  : drawingCursor(this.state.tool);
       return;
     }
     if (g.mode === "hand") {

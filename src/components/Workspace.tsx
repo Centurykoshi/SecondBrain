@@ -27,7 +27,7 @@ import {
 import { WorkspaceSidebar, BoardName } from "./WorkspaceSidebar";
 import { MotionConfig } from "motion/react";
 import { commands } from "../editor/shortcuts";
-import { Editor } from "../editor/Editor";
+import { Editor, drawingCursor } from "../editor/Editor";
 import { hasStyleContext, Panels, TextEdit } from "./Panels";
 import { SavedViewsPanel } from "./SavedViewsPanel";
 import { SearchPanel } from "./SearchPanel";
@@ -143,7 +143,7 @@ export default function Workspace({
                     ? "default"
                     : tool === "text"
                       ? "text"
-                      : "crosshair",
+                      : drawingCursor(tool),
             }}
           />
           {u.edit && <TextEdit e={e} key={u.edit.id} shape={u.edit} />}
