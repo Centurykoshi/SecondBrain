@@ -34,37 +34,60 @@ type UI = {
   sync: string;
   status: string;
 };
+function bind(s: Shape, get: (id: string) => Shape | undefined): Shape {
+  if (s.kind !== "arrow" || !s.points || (!s.start && !s.end)) return s;
+  const a = s.start && get(s.start),
+    b = s.end && get(s.end);
+  const at = (i: number) => absolute(s, s.points![i][0], s.points![i][1]);
+  const p = a ? middle(a) : at(0),
+    q = b ? middle(b) : at(1);
+  const edge = (t: Shape | undefined | "", p: typeof q, q2: typeof q) => {
+    if (!t) return p;
+    const dx = q2.x - p.x,
+      dy = q2.y - p.y,
+      r = bounds(t),
+      f = Math.min(
+        0.48,
+        r.w / 2 / Math.abs(dx || 0.001),
+        r.h / 2 / Math.abs(dy || 0.001),
+      );
+    return { x: p.x + dx * f, y: p.y + dy * f };
+  };
+  const x = edge(a, p, q),
+    y = edge(b, q, p);
+  return pathShape(
+    { ...s, start: a ? a.id : undefined, end: b ? b.id : undefined },
+    [
+      [x.x, x.y, 0.5],
+      [y.x, y.y, 0.5],
+    ],
+  );
+}
 export function bindings(shapes: Shape[]) {
   const all = new Map(shapes.map((s) => [s.id, s]));
-  return shapes.map((s) => {
-    if (s.kind !== "arrow" || !s.points || (!s.start && !s.end)) return s;
-    const a = s.start && all.get(s.start),
-      b = s.end && all.get(s.end);
-    const at = (i: number) => absolute(s, s.points![i][0], s.points![i][1]);
-    const p = a ? middle(a) : at(0),
-      q = b ? middle(b) : at(1);
-    const edge = (t: Shape | undefined | "", p: typeof q, q2: typeof q) => {
-      if (!t) return p;
-      const dx = q2.x - p.x,
-        dy = q2.y - p.y,
-        r = bounds(t),
-        f = Math.min(
-          0.48,
-          r.w / 2 / Math.abs(dx || 0.001),
-          r.h / 2 / Math.abs(dy || 0.001),
-        );
-      return { x: p.x + dx * f, y: p.y + dy * f };
-    };
-    const x = edge(a, p, q),
-      y = edge(b, q, p);
-    return pathShape(
-      { ...s, start: a ? a.id : undefined, end: b ? b.id : undefined },
-      [
-        [x.x, x.y, 0.5],
-        [y.x, y.y, 0.5],
-      ],
-    );
-  });
+  return shapes.map((s) => bind(s, (id) => all.get(id)));
+}
+// An imported/older board can have noncanonical or chained bindings. Those
+// must continue through the full simultaneous binding pass before optimizing.
+function canonicalBinding(s: Shape, get: (id: string) => Shape | undefined) {
+  if (s.kind !== "arrow" || (!s.start && !s.end)) return true;
+  // Old imports permit one-point arrows. Indexing/opening them must never throw.
+  if (!s.points || s.points.length < 2) return false;
+  const targets = [s.start, s.end].filter((id): id is string => !!id);
+  if (targets.some((id) => !get(id) || get(id)?.kind === "arrow")) return false;
+  const next = bind(s, get);
+  return (
+    next.x === s.x &&
+    next.y === s.y &&
+    next.w === s.w &&
+    next.h === s.h &&
+    next.rotation === s.rotation &&
+    next.flipX === s.flipX &&
+    next.flipY === s.flipY &&
+    next.start === s.start &&
+    next.end === s.end &&
+    JSON.stringify(next.points) === JSON.stringify(s.points)
+  );
 }
 export class Document {
   ui = createStore<UI>(() => ({
@@ -87,6 +110,10 @@ export class Document {
   index = new Index();
   ids = new Set<string>();
   byId = new Map<string, Shape>();
+  // Reverse endpoint index: only arrows connected to a changed object need
+  // recalculation. Shape arrays/snapshots stay immutable for undo and saving.
+  private endpointArrows = new Map<string, Set<string>>();
+  private incremental = true;
   past: Snapshot[] = [];
   future: Snapshot[] = [];
   clipboard: Shape[] = [];
@@ -262,9 +289,45 @@ export class Document {
     this.tool("select");
     this.schedule(!board || (!saved && !this.repo.revisions.has(board.id)));
   }
+  private trackArrow(s: Shape, add: boolean) {
+    if (s.kind !== "arrow") return;
+    for (const id of new Set([s.start, s.end])) {
+      if (!id) continue;
+      if (add) {
+        const links = this.endpointArrows.get(id) || new Set<string>();
+        links.add(s.id);
+        this.endpointArrows.set(id, links);
+      } else {
+        const links = this.endpointArrows.get(id);
+        links?.delete(s.id);
+        if (!links?.size) this.endpointArrows.delete(id);
+      }
+    }
+  }
   rebuild() {
     this.byId = new Map(this.shapes.map((s) => [s.id, s]));
     this.index.build(this.shapes);
+    this.endpointArrows.clear();
+    this.incremental = this.byId.size === this.shapes.length;
+    this.shapes.forEach((s, i) => {
+      this.incremental &&=
+        s.z === i && canonicalBinding(s, (id) => this.byId.get(id));
+      this.trackArrow(s, true);
+    });
+    this.ids = new Set(this.selected.map((s) => s.id));
+    this.refresh();
+  }
+  private updateIndex(rows: Shape[]) {
+    for (const s of rows) {
+      const previous = this.byId.get(s.id);
+      if (previous) this.trackArrow(previous, false);
+      this.byId.set(s.id, s);
+      this.trackArrow(s, true);
+      this.index.upsert(s);
+    }
+    this.incremental &&= rows.every((s) =>
+      canonicalBinding(s, (id) => this.byId.get(id)),
+    );
     this.ids = new Set(this.selected.map((s) => s.id));
     this.refresh();
   }
@@ -283,6 +346,7 @@ export class Document {
     ids: string[] = Array.from(this.ids),
     pid = this.pid,
     merge = "",
+    changed?: Shape[],
   ) {
     if (!merge || this.lastChange !== merge || Date.now() - this.lastTime > 500)
       this.past.push(this.snapshot());
@@ -293,7 +357,8 @@ export class Document {
     this.board = { ...this.board, pages };
     this.pid = pid;
     this.ids = new Set(ids);
-    this.rebuild();
+    if (changed) this.updateIndex(changed);
+    else this.rebuild();
     this.schedule(true);
   }
   setShapes(a: Shape[], ids?: string[], merge = "") {
@@ -305,21 +370,78 @@ export class Document {
       merge,
     );
   }
+  private commitChanged(
+    shapes: Shape[],
+    changed: Shape[],
+    ids?: string[],
+    merge = "",
+  ) {
+    this.commit(
+      this.board.pages.map((p) => (p.id === this.pid ? { ...p, shapes } : p)),
+      ids,
+      this.pid,
+      merge,
+      changed,
+    );
+  }
   replace(rows: Shape[], merge = "") {
     const m = new Map(rows.map((s) => [s.id, s]));
-    if (m.size)
+    if (!m.size) return;
+    const fallback = () =>
       this.setShapes(
         this.shapes.map((s) => m.get(s.id) || s),
         undefined,
         merge,
       );
+    if (!this.incremental || m.size > Math.max(64, this.shapes.length / 5))
+      return fallback();
+    const changed = new Map<string, Shape>();
+    for (const s of m.values()) {
+      const old = this.byId.get(s.id);
+      if (!old) continue;
+      if ((s.kind === "arrow") !== (old.kind === "arrow")) return fallback();
+      changed.set(s.id, s.z === old.z ? s : { ...s, z: old.z });
+    }
+    const get = (id: string) => changed.get(id) || this.byId.get(id);
+    const arrows = new Set<string>();
+    for (const s of changed.values()) {
+      if (s.kind === "arrow") arrows.add(s.id);
+      for (const id of this.endpointArrows.get(s.id) || []) arrows.add(id);
+    }
+    // Recalculate against the candidate positions, not other newly resolved
+    // arrows. Chained bindings are kept on the existing full-pass path.
+    const resolved = new Map<string, Shape>();
+    for (const id of arrows) {
+      const s = get(id)!;
+      if (
+        [s.start, s.end].some(
+          (target) => target && (!get(target) || get(target)?.kind === "arrow"),
+        )
+      )
+        return fallback();
+      resolved.set(id, bind(s, get));
+    }
+    for (const [id, s] of resolved) changed.set(id, s);
+    if (changed.size > Math.max(64, this.shapes.length / 5)) return fallback();
+    const next = this.shapes.slice();
+    for (const s of changed.values()) next[s.z] = s;
+    this.commitChanged(next, [...changed.values()], undefined, merge);
   }
   add(rows: Shape[], select = true) {
-    if (rows.length)
-      this.setShapes(
-        [...this.shapes, ...rows],
-        select ? rows.map((s) => s.id) : [],
-      );
+    if (!rows.length) return;
+    const ids = select ? rows.map((s) => s.id) : [];
+    const fallback = () => this.setShapes([...this.shapes, ...rows], ids);
+    if (!this.incremental || rows.length > Math.max(64, this.shapes.length / 5))
+      return fallback();
+    const added = new Map<string, Shape>();
+    for (const [i, s] of rows.entries()) {
+      if (this.byId.has(s.id) || added.has(s.id)) return fallback();
+      added.set(s.id, { ...s, z: this.shapes.length + i });
+    }
+    const get = (id: string) => added.get(id) || this.byId.get(id);
+    const changed = [...added.values()].map((s) => bind(s, get));
+    if (changed.some((s) => !canonicalBinding(s, get))) return fallback();
+    this.commitChanged([...this.shapes, ...changed], changed, ids);
   }
   undo(redo = false) {
     if (this.busy && !redo) {

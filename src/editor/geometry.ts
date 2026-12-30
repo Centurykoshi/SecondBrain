@@ -189,10 +189,18 @@ const entry = (r: Rect) => ({
 });
 export class Index {
   tree = new RBush<ReturnType<typeof entry> & { s: Shape }>();
+  private entries = new Map<string, ReturnType<typeof entry> & { s: Shape }>();
   build(shapes: Shape[]) {
-    this.tree
-      .clear()
-      .load(shapes.map((s) => ({ ...entry(bounds(s, true)), s })));
+    const rows = shapes.map((s) => ({ ...entry(bounds(s, true)), s }));
+    this.entries = new Map(rows.map((r) => [r.s.id, r]));
+    this.tree.clear().load(rows);
+  }
+  upsert(s: Shape) {
+    const previous = this.entries.get(s.id);
+    if (previous) this.tree.remove(previous);
+    const next = { ...entry(bounds(s, true)), s };
+    this.entries.set(s.id, next);
+    this.tree.insert(next);
   }
   query(r: Rect) {
     return this.tree
