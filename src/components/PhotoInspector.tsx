@@ -1,3 +1,4 @@
+import { ImagePalette } from "./ImagePalette";
 import { useId, type CSSProperties, type ReactNode } from "react";
 import {
   ChevronDown,
@@ -147,6 +148,7 @@ export function PhotographInspector({ e, item }: { e: Editor; item: Shape }) {
       <div className={s.title}>
         <h3>Photograph</h3>
       </div>
+      {item.asset && <ImagePalette e={e} item={item} key={item.asset} />}
       <PhotoFields p={p} change={(value) => e.photoChange(value)} />
       <Group title="Transform">
         <div className={s.actionRow}>
