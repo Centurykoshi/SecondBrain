@@ -1,0 +1,10 @@
+node_modules/
+.next/
+*.tsbuildinfo
+test-results/
+.vercel/
+.env*
+evidence/
+next-env.d.ts
+Second-Brain.html
+Paperboard.html
