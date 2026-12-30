@@ -36,11 +36,23 @@ export class LiveTranscription {
   constructor(private readonly callbacks: Callbacks) {}
 
   async connect(signal: AbortSignal) {
-    const response = await fetch("/api/dictate/live-token", {
-      method: "POST", headers: { "X-Live-Dictation": "1" },
-      signal: AbortSignal.any([signal, AbortSignal.timeout(8500)]),
-      cache: "no-store",
-    });
+    // Older mobile browsers lack AbortSignal.any / AbortSignal.timeout.
+    const requestController = new AbortController();
+    const cancelRequest = () => requestController.abort();
+    if (signal.aborted) cancelRequest();
+    else signal.addEventListener("abort", cancelRequest, { once: true });
+    const timeout = setTimeout(cancelRequest, 8500);
+    let response: Response;
+    try {
+      response = await fetch("/api/dictate/live-token", {
+        method: "POST", headers: { "X-Live-Dictation": "1" },
+        signal: requestController.signal,
+        cache: "no-store",
+      });
+    } finally {
+      clearTimeout(timeout);
+      signal.removeEventListener("abort", cancelRequest);
+    }
     if (!response.ok) throw Error("Live unavailable");
     const { token, expiresAt } = await response.json();
     if (signal.aborted || this.closed || typeof token !== "string" ||

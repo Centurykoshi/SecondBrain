@@ -14,15 +14,58 @@ function enabled() {
     process.env.VERCEL_GIT_COMMIT_REF === "preview/voice-notes";
 }
 
+function issue(error: string, status: number, phase: string) {
+  // Operational diagnostics are categorical only: never log request headers,
+  // audio, content, token values, provider response bodies, or API keys.
+  console.warn("[live-dictation]", phase, status);
+  return json({ error, phase }, status);
+}
+
+function allowedOrigin(req: Request) {
+  const origin = req.headers.get("origin");
+  if (!origin) return false;
+  // Vercel's internal Request URL can differ from the public HTTPS hostname.
+  // Only trust deployment-provided hostnames, never forwarded request headers.
+  const configured = [process.env.VERCEL_URL, process.env.VERCEL_BRANCH_URL]
+    .filter((host): host is string => !!host)
+    .map(host => `https://${host}`);
+  return (configured.length ? configured : [new URL(req.url).origin]).includes(origin);
+}
+
+async function emptyBody(req: Request) {
+  const length = req.headers.get("content-length");
+  if (length !== null && length !== "0") return false;
+  if (!req.body) return true;
+  // Some deployment adapters represent an empty POST as a non-null stream.
+  // Check the first read rather than treating the mere presence as payload.
+  const reader = req.body.getReader();
+  try {
+    // Permit empty chunks from stream adapters; reject content immediately.
+    for (let i = 0; i < 4; i++) {
+      const chunk = await reader.read();
+      if (chunk.done) return true;
+      if (chunk.value.byteLength) return false;
+    }
+    return false;
+  } catch {
+    return false;
+  } finally {
+    void reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
+}
+
 export async function POST(req: Request) {
-  if (!enabled()) return json({ error: "Live voice typing is not enabled here." }, 404);
-  if (req.headers.get("origin") !== new URL(req.url).origin ||
-      req.headers.get("x-live-dictation") !== "1" ||
-      (req.headers.has("sec-fetch-site") && req.headers.get("sec-fetch-site") !== "same-origin") ||
-      req.body)
-    return json({ error: "Invalid live voice request." }, 403);
+  if (!enabled()) return issue("Live voice typing is not enabled here.", 404, "preview-disabled");
+  if (!allowedOrigin(req))
+    return issue("Invalid live voice request.", 403, "origin");
+  if (req.headers.get("x-live-dictation") !== "1" ||
+      (req.headers.has("sec-fetch-site") && req.headers.get("sec-fetch-site") !== "same-origin"))
+    return issue("Invalid live voice request.", 403, "header");
+  if (!(await emptyBody(req)))
+    return issue("Invalid live voice request.", 403, "body");
   const key = process.env.GEMINI_API_KEY;
-  if (!key) return json({ error: "Live voice typing is not configured." }, 503);
+  if (!key) return issue("Live voice typing is not configured.", 503, "key-missing");
   const now = Date.now();
   const rawIP = req.headers.get("x-real-ip") || "";
   const ip = isIP(rawIP) ? rawIP : "unknown";
@@ -33,7 +76,7 @@ export async function POST(req: Request) {
   if (recent.length >= limits.perTenMinutes ||
       recent.filter(t => now - t < 60000).length >= limits.perMinute ||
       total.length >= limits.globalTenMinutes || attempts.size > 500)
-    return json({ error: "Live voice limit reached. Wait and try again." }, 429);
+    return issue("Live voice limit reached. Wait and try again.", 429, "local-limit");
   attempts.set(ip, [...recent, now]); total.push(now);
   try {
     const res = await fetch("https://generativelanguage.googleapis.com/v1beta/auth_tokens", {
@@ -53,12 +96,12 @@ export async function POST(req: Request) {
       }),
     });
     if (!res.ok)
-      return json({ error: res.status === 429 ? "Live voice quota reached." : "Live voice typing is unavailable." }, res.status === 429 ? 429 : 503);
+      return issue(res.status === 429 ? "Live voice quota reached." : "Live voice typing is unavailable.", res.status === 429 ? 429 : 503, `provider-http-${res.status}`);
     const data = await res.json();
     if (typeof data.name !== "string" || !data.name.startsWith("auth_tokens/") || data.name.length > 8192)
-      return json({ error: "Live voice typing is unavailable." }, 503);
+      return issue("Live voice typing is unavailable.", 503, "provider-response");
     return json({ token: data.name, expiresAt: now + 600000 });
   } catch {
-    return json({ error: "Live voice typing is unavailable." }, 503);
+    return issue("Live voice typing is unavailable.", 503, "provider-network");
   }
 }

@@ -52,3 +52,29 @@ test("single-use constrained SMART token, short expiry, no secret, rate cap", as
   expect((await POST(req())).status).toBe(429);
   expect(calls).toHaveLength(3);
 });
+
+test("public deployment origin and empty POST stream survive internal proxy normalization", async () => {
+  vi.stubEnv("VERCEL_ENV", "preview");
+  vi.stubEnv("VERCEL_GIT_COMMIT_REF", "preview/voice-notes");
+  vi.stubEnv("VERCEL_URL", "private-preview.example");
+  vi.stubEnv("VERCEL_BRANCH_URL", "branch-preview.example");
+  vi.stubEnv("GEMINI_API_KEY", "synthetic-not-real");
+  const upstream = vi.fn(async () => Response.json({ name: "auth_tokens/synthetic" }));
+  vi.stubGlobal("fetch", upstream);
+  const { POST } = await import("../../src/app/api/dictate/live-token/route");
+  function proxy(origin: string, body?: Uint8Array, len?: string) {
+    return new Request("http://localhost:3000/api/dictate/live-token", {
+      method: "POST", headers: { origin, "sec-fetch-site": "same-origin", "x-live-dictation": "1",
+        "x-forwarded-host": "evil.example", ...(len === undefined ? {} : { "content-length": len }) },
+      body: body as BodyInit | undefined,
+    });
+  }
+  expect((await POST(proxy("https://evil.example"))).status).toBe(403);
+  expect((await POST(proxy("http://localhost:3000"))).status).toBe(403);
+  expect((await POST(proxy("https://private-preview.example", new Uint8Array([1])))).status).toBe(403);
+  expect((await POST(proxy("https://private-preview.example", undefined, "1"))).status).toBe(403);
+  expect(upstream).not.toHaveBeenCalled();
+  expect((await POST(proxy("https://private-preview.example", new Uint8Array(0), "0"))).status).toBe(200);
+  expect((await POST(proxy("https://branch-preview.example", new Uint8Array(0)))).status).toBe(200);
+  expect(upstream).toHaveBeenCalledTimes(2);
+});
