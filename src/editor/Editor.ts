@@ -57,6 +57,7 @@ type Gesture = {
   seed?: Shape;
   erased: Map<string, Shape[]>;
   shift: boolean;
+  areaInput?: boolean;
 };
 
 const sample = (p: Pt, e: PointerEvent): Sample => [
@@ -283,15 +284,27 @@ export class Editor extends View {
     window.addEventListener(
       "paste",
       (ev) => {
-        if (this.typing(ev) || !ev.clipboardData) return;
+        if (!ev.clipboardData) return;
         const c = ev.clipboardData,
-          files = Array.from(c.files);
+          files = Array.from(c.files),
+          txt = c.getData("text/plain"),
+          localShapes = this.clipboard.length && (c.getData("application/x-paperboard") || c.getData("text/html").includes("data-paperboard-local"));
+        if (this.typing(ev)) {
+          // Area text stays native for plain text. File or app-shape paste
+          // retains the pre-existing canvas import/clone workflow.
+          const target = ev.target;
+          if (!this.state.editArea || !this.state.edit ||
+              !(target instanceof HTMLTextAreaElement) ||
+              (!files.length && !localShapes)) return;
+          ev.preventDefault();
+          this.finishText(this.state.edit, target.value, !target.value.trim());
+          this.top.focus({ preventScroll: true });
+        }
         if (files.length) {
           ev.preventDefault();
           void this.importFiles(files);
           return;
         }
-        const txt = c.getData("text/plain");
         if (
           this.clipboard.length &&
           (c.getData("application/x-paperboard") ||
@@ -381,7 +394,7 @@ export class Editor extends View {
     const rows = this.movable.map((s) => {
       const next = { ...s, ...p };
       if (s.kind === "text")
-        next.h = layout(this.canvas.getContext("2d")!, next).h + 3;
+        next.h = Math.max(this.textMinimumHeight(s), layout(this.canvas.getContext("2d")!, next).h + 3);
       return next;
     });
     this.replace(rows, Object.keys(p)[0] + [...this.ids].join());
@@ -564,11 +577,11 @@ export class Editor extends View {
         this.tool(id);
     }
   };
-  newText(p: Pt, note: boolean) {
+  newText(p: Pt, note: boolean, area?: Rect) {
     const z = this.cam.zoom;
     return shape(
       note ? "note" : "text",
-      {
+      area || {
         x: p.x - (note ? 100 / z : 0),
         y: p.y - (note ? 100 / z : 0),
         w: (note ? 200 : 275) / z,
@@ -591,18 +604,27 @@ export class Editor extends View {
     // existing select-all behavior for replacing the whole text.
     this.edit(this.selected[0], true);
   }
-  edit(s: Shape, append = false) {
+  private textMinimumHeight(s: Shape) {
+    if (s.kind !== "text") return 0;
+    const natural = layout(this.canvas.getContext("2d")!, s).h + 3;
+    return s.h > natural + 0.01 ? s.h : 0;
+  }
+  textEditMinimum = 0;
+  edit(s: Shape, append = false, area = false) {
+    this.textEditMinimum = area ? s.h : this.byId.has(s.id) ? this.textMinimumHeight(s) : 0;
     this.tool("select");
-    this.select([s.id]);
-    this.ui.setState({ edit: s, editAppend: append });
+    if (!area) this.select([s.id]);
+    this.ui.setState({ edit: s, editAppend: append, editArea: area });
     this.invalidate();
   }
   finishText(s: Shape, text: string, cancel = false) {
-    this.ui.setState({ edit: undefined, editAppend: false });
+    const minimum = this.textEditMinimum;
+    this.textEditMinimum = 0;
+    this.ui.setState({ edit: undefined, editAppend: false, editArea: false });
     if (!cancel && (s.kind === "note" || text.trim())) {
       let row = { ...s, text };
       if (s.kind === "text")
-        row = { ...row, h: layout(this.canvas.getContext("2d")!, row).h + 3 };
+        row = { ...row, h: Math.max(minimum, layout(this.canvas.getContext("2d")!, row).h + 3) };
       if (this.byId.has(row.id)) this.replace([row]);
       else this.add([row]);
     } else if (!cancel && this.byId.has(s.id)) this.remove();
@@ -653,6 +675,7 @@ export class Editor extends View {
         samples: [],
         erased: new Map(),
         shift: e.shiftKey,
+        areaInput: !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey,
       };
     this.gesture = g;
     if (tool === "hand") return;
@@ -963,8 +986,17 @@ export class Editor extends View {
     if (!g || g.id !== e.pointerId) return;
     if (g.mode === "marquee" && this.marquee) {
       const m = this.marquee;
-      const ids = this.index
-        .query(m)
+      const candidates = this.index.query(m);
+      // Keep ordinary object marquees untouched, including partial overlaps.
+      // Only a deliberate, unmodified, completely blank rectangle is input.
+      if (g.areaInput && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey &&
+          !candidates.length && m.w * g.cam.zoom >= 12 && m.h * g.cam.zoom >= 12) {
+        const area = this.newText(m, false, m);
+        this.reset(false);
+        this.edit(area, false, true);
+        return;
+      }
+      const ids = candidates
         .filter((s) => {
           const b = bounds(s);
           return (
@@ -1000,7 +1032,13 @@ export class Editor extends View {
         }
       }
       this.add(this.transient, !ink);
-    } else if (this.transient.length) this.replace(this.transient);
+    } else if (this.transient.length) {
+      if (g.mode === "scale" && this.transient.length === 1 && this.transient[0].kind === "text") {
+        const row = this.transient[0];
+        this.transient = [{ ...row, h: Math.max(row.h, layout(this.canvas.getContext("2d")!, row).h + 3) }];
+      }
+      this.replace(this.transient);
+    }
     if (this.state.tool === "story" && this.story) this.refresh();
     this.reset(false);
   };

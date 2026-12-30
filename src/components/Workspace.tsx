@@ -229,7 +229,7 @@ export default function Workspace({
                   (id === "more" &&
                     (popup === "more" || !tools.some((t) => t[0] === tool)))
                 }
-                title={e.hint(id, id[0].toUpperCase() + id.slice(1))}
+                title={e.hint(id, id === "select" ? "Select · drag an empty area to write" : id[0].toUpperCase() + id.slice(1))}
                 onClick={() =>
                   id === "more"
                     ? e.menu("more")

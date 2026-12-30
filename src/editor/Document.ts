@@ -30,6 +30,7 @@ type UI = {
   zoom: number;
   edit?: Shape;
   editAppend?: boolean;
+  editArea?: boolean;
   dark: boolean;
   showStyles: boolean;
   notice: string;

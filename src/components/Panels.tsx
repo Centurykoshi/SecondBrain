@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, type CSSProperties } from "react";
+import { useState, useEffect, useLayoutEffect, useRef, type CSSProperties } from "react";
 import { motion } from "motion/react";
 import {
   Palette,
@@ -428,8 +428,8 @@ export function TextEdit({ e, shape }: { e: Editor; shape: Shape }) {
   const ref = useRef<HTMLTextAreaElement>(null),
     done = useRef(false),
     restoreFocus = useRef(false);
-  const append = !!e.state.editAppend;
-  useEffect(() => {
+  const append = !!e.state.editAppend, area = !!e.state.editArea;
+  useLayoutEffect(() => {
     const input = ref.current;
     if (!input) return;
     input.focus({ preventScroll: true });
@@ -450,7 +450,7 @@ export function TextEdit({ e, shape }: { e: Editor; shape: Shape }) {
     p = screen(e.cam, shape),
     { pad, n, h } = layout(e.canvas.getContext("2d")!, shape);
   function end(cancel = false) {
-    if (!done.current && ref.current) {
+    if (!done.current && ref.current && e.state.edit?.id === shape.id) {
       done.current = true;
       e.finishText(shape, ref.current.value, cancel);
     }
@@ -458,8 +458,8 @@ export function TextEdit({ e, shape }: { e: Editor; shape: Shape }) {
   return (
     <textarea
       ref={ref}
-      className={s.editor}
-      aria-label="Edit text"
+      className={s.editor + (area ? " " + s.areaEditor : "")}
+      aria-label={area ? "Type in selected area" : "Edit text"}
       maxLength={200000}
       defaultValue={shape.text}
       onBlur={(ev) => {
@@ -479,7 +479,7 @@ export function TextEdit({ e, shape }: { e: Editor; shape: Shape }) {
         if (shape.kind === "text") {
           const a = ev.currentTarget;
           a.style.height = "auto";
-          a.style.height = a.scrollHeight + "px";
+          a.style.height = Math.max(e.textEditMinimum * z, a.scrollHeight) + "px";
         }
       }}
       onKeyDown={(ev) => {
@@ -491,6 +491,7 @@ export function TextEdit({ e, shape }: { e: Editor; shape: Shape }) {
           ev.preventDefault();
           ev.stopPropagation();
           end(ev.key === "Escape");
+          if (area) e.top.focus({ preventScroll: true });
         }
       }}
       style={{
@@ -512,7 +513,7 @@ export function TextEdit({ e, shape }: { e: Editor; shape: Shape }) {
             : shape.color,
         textDecoration: shape.underline ? "underline" : "none",
         transform: "rotate(" + shape.rotation + "rad)",
-        background: shape.kind === "note" ? shape.paper : "transparent",
+        background: shape.kind === "note" ? shape.paper : area ? "#2d75e518" : "transparent",
         overflowY: shape.kind === "note" ? "auto" : "hidden",
       }}
     />
