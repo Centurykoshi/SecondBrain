@@ -224,17 +224,17 @@ export function WorkspaceSidebar({ e }: Props) {
         .includes(query.trim().toLowerCase()),
   );
   const mobile = () => matchMedia("(max-width: 819px)").matches;
-  function closeSmall() {
-    if (mobile()) e.toggleSidebar(false);
+  function closeSmall(wasMobile = mobile()) {
+    if (wasMobile && mobile()) e.toggleSidebar(false);
   }
   function menu(k: string) {
     closeSmall();
     e.menu(k);
   }
-  async function switchTo(key: string) {
+  async function switchTo(key: string, wasMobile = mobile()) {
     if (busy || !e.ready) return;
     if (key === id) {
-      closeSmall();
+      closeSmall(wasMobile);
       setMode("browse");
       return;
     }
@@ -254,7 +254,7 @@ export function WorkspaceSidebar({ e }: Props) {
       setMode("browse");
       filter("");
       fold(false);
-      closeSmall();
+      closeSmall(wasMobile);
     } catch {
       e.message("Could not open that board. Check local storage.");
     } finally {
@@ -294,6 +294,7 @@ export function WorkspaceSidebar({ e }: Props) {
       e.message("Enter a paper name.");
       return;
     }
+    const wasMobile = mobile();
     paperSubmitting.current = true;
     if (activate) markBusy(true);
     const repo = e.repo;
@@ -331,7 +332,7 @@ export function WorkspaceSidebar({ e }: Props) {
         setMode("browse");
         filter("");
         fold(false);
-        closeSmall();
+        closeSmall(wasMobile);
       }
     } catch {
       e.message(
@@ -457,11 +458,12 @@ export function WorkspaceSidebar({ e }: Props) {
               onClick={(ev) => {
                 clearTimeout(timer.current);
                 if (ev.detail > 1) return;
+                const wasMobile = mobile();
                 if (!ev.detail || matchMedia("(pointer:coarse)").matches)
-                  void switchTo(b.id);
+                  void switchTo(b.id, wasMobile);
                 else
                   timer.current = window.setTimeout(
-                    () => void switchTo(b.id),
+                    () => void switchTo(b.id, wasMobile),
                     300,
                   );
               }}

@@ -234,3 +234,70 @@ test("papers use inline list naming with safe click-away, cancel and membership"
   await input.press("Escape");
   await expect(input).toHaveCount(0);
 });
+
+test("paper creation and navigation do not close a resized sidebar mid-save", async ({ page }) => {
+  await page.goto("/?profile");
+  await page.waitForFunction(() => window.paperboard?.ready);
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const input = page.getByLabel("New board name", { exact: true });
+  const rail = page.getByLabel("Workspace sidebar");
+  const holdOpenAfterBoardIsVisible = () => page.evaluate(() => {
+    const e = window.paperboard;
+    const open = e.open.bind(e);
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    window.addEventListener("fixture-release-workspace-open", () => {
+      e.open = open;
+      release();
+    }, { once: true });
+    e.open = async (...args) => {
+      await open(...args);
+      await gate;
+    };
+  });
+  const finishOpen = () => page.evaluate(async () => {
+    window.dispatchEvent(new Event("fixture-release-workspace-open"));
+    await Promise.resolve();
+    await window.paperboard.flush();
+    await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+  });
+  await button("Toggle sidebar").click();
+
+  // The new paper is visible before the asynchronous open/save continuation.
+  // Resizing at that exact point must not close a desktop-origin sidebar.
+  await holdOpenAfterBoardIsVisible();
+  await button("New file").click();
+  await input.fill("Resize paper");
+  await input.press("Enter");
+  await expect(button("Rename board")).toHaveText("Resize paper");
+  await page.setViewportSize({ width: 390, height: 800 });
+  await finishOpen();
+  await expect(rail).toBeVisible();
+  await button("New file").click();
+  await expect(input).toBeFocused();
+  await input.press("Escape");
+
+  // The reverse resize also leaves the newly desktop sidebar accessible.
+  await holdOpenAfterBoardIsVisible();
+  await button("Untitled").click();
+  await expect(button("Rename board")).toHaveText("Untitled");
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await finishOpen();
+  await expect(rail).toBeVisible();
+
+  // A desktop click schedules opening after the double-click interval.
+  // Keep the initiation viewport even if resizing precedes that callback.
+  await holdOpenAfterBoardIsVisible();
+  await button("Resize paper").click();
+  await page.setViewportSize({ width: 390, height: 800 });
+  await expect(button("Rename board")).toHaveText("Resize paper");
+  await finishOpen();
+  await expect(rail).toBeVisible();
+
+  // A genuine mobile-to-mobile Enter still closes the sidebar on success.
+  await button("New file").click();
+  await input.fill("Mobile paper");
+  await input.press("Enter");
+  await expect(button("Rename board")).toHaveText("Mobile paper");
+  await expect(rail).toBeHidden();
+});
