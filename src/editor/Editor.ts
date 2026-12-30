@@ -12,6 +12,7 @@ import {
 import { Local } from "../storage/local";
 import { View, handles } from "./View";
 import { previewSamples } from "./inkPreview";
+import { stabilizationLevel, StrokeStabilizer } from "./stabilizer";
 import {
   type Camera,
   type Pt,
@@ -54,6 +55,7 @@ type Gesture = {
   rows: Shape[];
   samples: Sample[];
   previewCount?: number;
+  stabilizer?: StrokeStabilizer;
   seed?: Shape;
   erased: Map<string, Shape[]>;
   shift: boolean;
@@ -733,6 +735,14 @@ export class Editor extends View {
         seed.start = target.id;
       g.samples = [sample(p, e)];
       if (isInk(seed)) {
+        const level = stabilizationLevel(this.prefs.stabilization);
+        if (level)
+          g.stabilizer = new StrokeStabilizer(
+            g.samples[0],
+            level,
+            g.cam.zoom,
+            e.timeStamp,
+          );
         this.transient = [pathShape(seed, g.samples)];
         g.previewCount = g.samples.length;
       }
@@ -930,8 +940,11 @@ export class Editor extends View {
       const s = g.seed;
       if (isInk(s)) {
         const samples = e.getCoalescedEvents?.() || [];
-        for (const ev of samples.length ? samples : [e])
-          g.samples.push(sample(world(g.cam, this.xy(ev)), ev));
+        for (const ev of samples.length ? samples : [e]) {
+          const raw = sample(world(g.cam, this.xy(ev)), ev);
+          g.samples.push(raw);
+          g.stabilizer?.push(raw, ev.timeStamp);
+        }
         // Keep raw coalesced events; rebuild the transient path at most once
         // per display frame, rather than once for every pointer event.
       } else if (s.kind === "line" || s.kind === "arrow") {
@@ -974,7 +987,12 @@ export class Editor extends View {
     const g = this.gesture;
     if (!g?.seed || !isInk(g.seed) || g.previewCount === g.samples.length)
       return;
-    this.transient = [pathShape(g.seed, previewSamples(g.samples, g.cam.zoom))];
+    this.transient = [
+      pathShape(
+        g.seed,
+        previewSamples(g.stabilizer?.points ?? g.samples, g.cam.zoom),
+      ),
+    ];
     g.previewCount = g.samples.length;
   }
   up = (e: PointerEvent) => {
@@ -1014,9 +1032,12 @@ export class Editor extends View {
     else if (g.seed) {
       const ink = isInk(g.seed);
       if (ink) {
-        // The final document/undo/export always uses every original sample,
-        // even when pointerup arrives before the next animation frame.
-        this.transient = [pathShape(g.seed, g.samples)];
+        // Off retains every original point exactly. Opt-in stabilization commits
+        // all pressure samples on its adjusted path, never the bounded preview.
+        // Both work when pointerup arrives before the next animation frame.
+        this.transient = [
+          pathShape(g.seed, g.stabilizer?.finish(g.samples) ?? g.samples),
+        ];
       } else {
         this.ui.setState({ tool: "select" });
         if (!this.transient.length) {

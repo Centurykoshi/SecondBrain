@@ -286,6 +286,8 @@ export type Settings = {
   reduced: boolean;
   intensity: number;
   style: Style;
+  /** Local preference; older sessions without it are equivalent to Off. */
+  stabilization?: number;
   partial: boolean;
   photo: Photo;
   clipDefaults: 2;
@@ -310,6 +312,7 @@ export const settings = (): Settings => ({
   reduced: false,
   intensity: 1,
   style: { ...defaults },
+  stabilization: 0,
   partial: false,
   photo: { ...natural },
   clipDefaults: 2,

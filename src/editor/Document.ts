@@ -270,6 +270,8 @@ export class Document {
       this.board.pages.find((p) => !p.deleted)!.id;
     this.cameras = saved?.cameras || {};
     this.prefs = { ...this.prefs, ...saved?.settings };
+    // Older saved sessions predate input stabilization and remain Off.
+    if (saved && saved.settings?.stabilization === undefined) this.prefs.stabilization = 0;
     // Update the old factory preset once. Never change a photo already on a board.
     const old = saved?.settings;
     if (

@@ -1,4 +1,5 @@
 import { useState, useEffect, useLayoutEffect, useRef, type CSSProperties } from "react";
+import { stabilizationLabel, stabilizationLevel } from "../editor/stabilizer";
 import { motion } from "motion/react";
 import {
   Palette,
@@ -99,6 +100,43 @@ function Range({
         value={value}
         onChange={(ev) => on(ev.target.valueAsNumber)}
       />
+    </label>
+  );
+}
+function StabilizationControl({
+  e,
+  compact = false,
+}: Props & { compact?: boolean }) {
+  const value = stabilizationLevel(e.prefs.stabilization),
+    status = stabilizationLabel(value);
+  const control = (
+    <input
+      aria-label={compact ? "Stroke stabilization" : "Stabilization"}
+      aria-valuetext={status}
+      title="Adjust stabilization for new freehand strokes"
+      type="range"
+      min={0}
+      max={100}
+      step={5}
+      value={Math.round(value * 100)}
+      onChange={(ev) =>
+        e.pref({ stabilization: ev.target.valueAsNumber / 100 })
+      }
+      className={compact ? s.opacity : undefined}
+      style={
+        compact ? ({ "--v": value * 100 + "%" } as CSSProperties) : undefined
+      }
+    />
+  );
+  return compact ? (
+    <>
+      <div className={s.styleLabel}>Stabilization · {status}</div>
+      {control}
+    </>
+  ) : (
+    <label>
+      <span>Stabilization · {status}</span>
+      {control}
     </label>
   );
 }
@@ -417,6 +455,9 @@ function Styles({ e }: Props) {
                   </button>
                 ))}
               </div>
+              {["draw", "pencil", "outline", "highlighter"].includes(tool) && (
+                <StabilizationControl e={e} compact />
+              )}
             </>
           )}
         </>
@@ -725,6 +766,12 @@ function SettingsPanel({ e }: Props) {
           {tab === "Drawing" && (
             <>
               <p>Set the feel of your pen strokes.</p>
+              <StabilizationControl e={e} />
+              <p>
+                Steadies new freehand strokes. Higher values smooth slow
+                movement with a little trailing response; Off leaves your input
+                unchanged.
+              </p>
               <Range
                 label="Smoothing"
                 value={p.style.smooth}
