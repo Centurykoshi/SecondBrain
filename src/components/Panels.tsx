@@ -1,6 +1,12 @@
-import { useEffect, useRef, type CSSProperties } from "react";
+import { useState, useEffect, useRef, type CSSProperties } from "react";
 import { motion } from "motion/react";
 import {
+  Palette,
+  MousePointer2,
+  Settings,
+  X,
+  PanelsLeftBottom,
+  Keyboard,
   Plus,
   ArrowUp,
   ArrowDown,
@@ -573,79 +579,245 @@ export function TextEdit({ e, shape }: { e: Editor; shape: Shape }) {
     />
   );
 }
+const sections = [
+  ["Appearance", Palette],
+  ["Canvas", MousePointer2],
+  ["Drawing", PenTool],
+  ["Images", ImageIcon],
+  ["Workspace", PanelsLeftBottom],
+] as const;
 function SettingsPanel({ e }: Props) {
   const p = e.prefs;
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [tab, setTab] = useState<string>("Appearance");
+  useEffect(() => {
+    const node = dialog.current!;
+    node.showModal();
+    return () => node.close();
+  }, []);
+  const dark = e.state.dark;
   return (
-    <>
-      <h3>Workspace</h3>
-      <Choice
-        label="Theme"
-        options={["Light", "Dark", "System"] as const}
-        value={p.theme}
-        on={(theme) => e.pref({ theme })}
-      />
-      <Choice
-        label="Background"
-        value={p.paper}
-        options={papers}
-        on={(paper) => e.pref({ paper })}
-      />
-      {p.paper === "Custom" && (
-        <Color
-          label="Canvas"
-          value={p.background}
-          on={(background) => e.pref({ background })}
-        />
-      )}
-      <Range
-        label="Zoom sensitivity"
-        min={0.2}
-        max={3}
-        value={p.zoomSpeed}
-        on={(zoomSpeed) => e.pref({ zoomSpeed })}
-      />
-      <Toggle
-        label="Trackpad scroll to pan"
-        value={p.trackpad}
-        on={(trackpad) => e.pref({ trackpad })}
-      />
-      <Toggle
-        label="Snap to objects"
-        value={p.snap}
-        on={(snap) => e.pref({ snap })}
-      />
-      <Range
-        label="Smoothing"
-        value={p.style.smooth}
-        on={(smooth) => e.styleChange({ smooth })}
-      />
-      <Toggle
-        label="Pressure"
-        value={p.style.pressure}
-        on={(pressure) => e.styleChange({ pressure })}
-      />
-      <Range
-        label="Animation intensity"
-        max={1.5}
-        value={p.intensity}
-        on={(intensity) => e.pref({ intensity })}
-      />
-      <Toggle
-        label="Reduce motion"
-        value={p.reduced}
-        on={(reduced) => e.pref({ reduced })}
-      />
-      <button onClick={() => e.menu("images")}>
-        <ImageIcon />
-        Images
-      </button>
-      <p>
-        {e.cloud
-          ? "Boards sync to your account. Settings stay in this browser."
-          : "Guest boards stay on this device. Clearing site data removes them."}
-        Keep an editable backup.
-      </p>
-    </>
+    <dialog
+      data-popup=""
+      ref={dialog}
+      aria-label="Settings"
+      className={s.preferences}
+      style={{ "--accent": p.accent } as CSSProperties}
+      onCancel={(ev) => {
+        ev.preventDefault();
+        e.menu("");
+      }}
+    >
+      <header>
+        <div>
+          <Settings />
+          Settings
+        </div>
+        <button onClick={() => e.menu("")} aria-label="Close settings">
+          <X />
+        </button>
+      </header>
+      <div className={s.prefLayout}>
+        <nav aria-label="Settings sections">
+          {sections.map(([title, Icon]) => (
+            <button
+              key={title}
+              aria-pressed={title === tab}
+              onClick={() => setTab(title)}
+            >
+              <Icon />
+              {title}
+            </button>
+          ))}
+        </nav>
+        <section key={tab}>
+          <h2>{tab}</h2>
+          {tab === "Appearance" && (
+            <>
+              <p>Choose how the editor and paper look on this device.</p>
+              <h3>Theme</h3>
+              <div className={s.themeChoices}>
+                {(["Light", "Dark", "System"] as const).map((t) => (
+                  <button
+                    key={t}
+                    aria-pressed={p.theme === t}
+                    onClick={() => e.pref({ theme: t })}
+                  >
+                    <span data-theme={t}>
+                      <i />
+                      <i />
+                      <i />
+                    </span>
+                    {t}
+                    {p.theme === t && <Check />}
+                  </button>
+                ))}
+              </div>
+              <div className={s.accentChoices}>
+                <span>Accent color</span>
+                {Object.entries({
+                  Blue: "#2d75e5",
+                  Forest: "#39745f",
+                  Plum: "#8755b9",
+                  Rose: "#bc4166",
+                  Clay: "#b95f35",
+                }).map(([name, color]) => (
+                  <button
+                    key={name}
+                    aria-label={name + " accent"}
+                    aria-pressed={(p.accent || "#2d75e5") === color}
+                    style={{ backgroundColor: color }}
+                    onClick={() => e.pref({ accent: color })}
+                  >
+                    {(p.accent || "#2d75e5") === color && <Check />}
+                  </button>
+                ))}
+              </div>
+              <h3>Paper background</h3>
+              <div className={s.paperChoices}>
+                {papers.map((kind) => (
+                  <button
+                    key={kind}
+                    aria-pressed={kind === p.paper}
+                    onClick={() => e.pref({ paper: kind })}
+                  >
+                    <span
+                      data-paper={kind}
+                      style={{
+                        backgroundColor:
+                          kind === "White"
+                            ? "white"
+                            : kind === "Custom"
+                              ? p.background
+                              : kind === "Charcoal" || dark
+                                ? "#202124"
+                                : "#f8f3e9",
+                      }}
+                    >
+                      {kind === p.paper && <Check />}
+                    </span>
+                    {kind === "Off-white" ? (dark ? "Auto" : "Warm") : kind}
+                  </button>
+                ))}
+              </div>
+              <div className={s.customPaper}>
+                <label>
+                  Custom color
+                  <input
+                    type="color"
+                    value={p.background}
+                    onChange={(ev) =>
+                      e.pref({ paper: "Custom", background: ev.target.value })
+                    }
+                  />
+                </label>
+                <input
+                  key={p.background}
+                  aria-label="Hex color"
+                  defaultValue={p.background}
+                  maxLength={7}
+                  onFocus={(ev) => ev.target.select()}
+                  onKeyDown={(ev) => {
+                    if (ev.key === "Enter") ev.currentTarget.blur();
+                  }}
+                  onBlur={(ev) => {
+                    const hex = ev.target.value.trim().replace(/^#/, "");
+                    if (/^[0-9a-f]{6}$/i.test(hex))
+                      e.pref({
+                        paper: "Custom",
+                        background: "#" + hex.toLowerCase(),
+                      });
+                    else ev.target.value = p.background;
+                  }}
+                />
+              </div>
+              <button
+                className={s.resetLook}
+                onClick={() =>
+                  e.pref({
+                    paper: "Off-white",
+                    theme: "System",
+                    background: "#fbf6ee",
+                    accent: undefined,
+                  })
+                }
+              >
+                <RotateCcw />
+                Reset appearance
+              </button>
+            </>
+          )}
+          {tab === "Canvas" && (
+            <>
+              <p>Adjust navigation, alignment and motion.</p>
+              <h3>Navigation</h3>
+              <Range
+                label="Zoom sensitivity"
+                min={0.2}
+                max={3}
+                value={p.zoomSpeed}
+                on={(zoomSpeed) => e.pref({ zoomSpeed })}
+              />
+              <Toggle
+                label="Trackpad scroll to pan"
+                value={p.trackpad}
+                on={(trackpad) => e.pref({ trackpad })}
+              />
+              <Toggle
+                label="Snap to objects"
+                value={p.snap}
+                on={(snap) => e.pref({ snap })}
+              />
+              <h3>Motion</h3>
+              <Toggle
+                label="Reduce motion"
+                value={p.reduced}
+                on={(reduced) => e.pref({ reduced })}
+              />
+              <Range
+                label="Animation intensity"
+                max={1.5}
+                value={p.intensity}
+                on={(intensity) => e.pref({ intensity })}
+              />
+            </>
+          )}
+          {tab === "Drawing" && (
+            <>
+              <p>Set the feel of your pen strokes.</p>
+              <Range
+                label="Smoothing"
+                value={p.style.smooth}
+                on={(smooth) => e.pref({ style: { ...p.style, smooth } })}
+              />
+              <Toggle
+                label="Pressure"
+                value={p.style.pressure}
+                on={(pressure) => e.pref({ style: { ...p.style, pressure } })}
+              />
+            </>
+          )}
+          {tab === "Images" && <Images e={e} />}
+          {tab === "Workspace" && (
+            <>
+              <p>
+                {e.cloud
+                  ? "Boards sync to your account. Settings stay in this browser."
+                  : "Your guest papers are stored in this browser. Clearing site data removes them."}
+              </p>
+              <button onClick={() => e.menu("help")}>
+                <Keyboard />
+                Keyboard shortcuts
+              </button>
+              <button onClick={() => void e.backup()}>
+                <Download />
+                Save editable backup
+              </button>
+            </>
+          )}
+        </section>
+      </div>
+    </dialog>
   );
 }
 function Images({ e }: Props) {
@@ -910,164 +1082,167 @@ export function Panels({ e }: Props) {
         <Styles e={e} />
       )}
       {k === "help" && <ShortcutDialog e={e} />}
-      {k && k !== "account" && k !== "help" && !showStyles && (
-        <motion.section
-          data-popup=""
-          className={
-            s.popover + " " + (["images", "settings"].includes(k) ? s.wide : "")
-          }
-          style={position}
-          key={k}
-          initial={{ opacity: 0, y: 4 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={anim}
-        >
-          {k === "pages" && <Pages e={e} />}
-          {k === "settings" && <SettingsPanel e={e} />}
-          {k === "images" && <Images e={e} />}
-          {k === "actions" && (
-            <>
-              <div className={s.row}>
+      {k === "settings" && <SettingsPanel e={e} />}
+      {k &&
+        k !== "settings" &&
+        k !== "account" &&
+        k !== "help" &&
+        !showStyles && (
+          <motion.section
+            data-popup=""
+            className={s.popover + " " + (k === "images" ? s.wide : "")}
+            style={position}
+            key={k}
+            initial={{ opacity: 0, y: 4 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={anim}
+          >
+            {k === "pages" && <Pages e={e} />}
+
+            {k === "images" && <Images e={e} />}
+            {k === "actions" && (
+              <>
+                <div className={s.row}>
+                  <button
+                    title={e.hint("undo", "Undo")}
+                    aria-label="Undo change"
+                    disabled={!e.past.length && !e.busy}
+                    onClick={() => e.undo()}
+                  >
+                    Undo
+                  </button>
+                  <button
+                    title={e.hint("redo", "Redo")}
+                    aria-label="Redo change"
+                    disabled={!e.future.length}
+                    onClick={() => e.undo(true)}
+                  >
+                    Redo
+                  </button>
+                </div>
                 <button
-                  title={e.hint("undo", "Undo")}
-                  aria-label="Undo change"
-                  disabled={!e.past.length && !e.busy}
-                  onClick={() => e.undo()}
+                  onClick={() => {
+                    e.select(e.shapes.map((s) => s.id));
+                    e.menu("");
+                  }}
                 >
-                  Undo
+                  Select all<small>{e.shortcut("selectAll")}</small>
                 </button>
-                <button
-                  title={e.hint("redo", "Redo")}
-                  aria-label="Redo change"
-                  disabled={!e.future.length}
-                  onClick={() => e.undo(true)}
-                >
-                  Redo
-                </button>
-              </div>
-              <button
-                onClick={() => {
-                  e.select(e.shapes.map((s) => s.id));
-                  e.menu("");
-                }}
-              >
-                Select all<small>{e.shortcut("selectAll")}</small>
-              </button>
-              {[
-                "Duplicate",
-                "Delete",
-                "Group",
-                "Ungroup",
-                "Lock",
-                "Unlock",
-                "Front",
-                "Back",
-                "Flip X",
-                "Flip Y",
-                "Left",
-                "Center X",
-                "Right",
-                "Top",
-                "Center Y",
-                "Bottom",
-                "Distribute X",
-                "Distribute Y",
-              ].map((a) => (
-                <button
-                  key={a}
-                  disabled={!e.ids.size}
-                  onClick={() => e.action(a)}
-                >
-                  {a}
-                </button>
-              ))}
-            </>
-          )}
-          {k === "more" && (
-            <div className={s.more}>
-              {more.map(([key, Icon]) => (
-                <button
-                  aria-pressed={tool === key}
-                  title={e.hint(
-                    key,
-                    key === "story"
+                {[
+                  "Duplicate",
+                  "Delete",
+                  "Group",
+                  "Ungroup",
+                  "Lock",
+                  "Unlock",
+                  "Front",
+                  "Back",
+                  "Flip X",
+                  "Flip Y",
+                  "Left",
+                  "Center X",
+                  "Right",
+                  "Top",
+                  "Center Y",
+                  "Bottom",
+                  "Distribute X",
+                  "Distribute Y",
+                ].map((a) => (
+                  <button
+                    key={a}
+                    disabled={!e.ids.size}
+                    onClick={() => e.action(a)}
+                  >
+                    {a}
+                  </button>
+                ))}
+              </>
+            )}
+            {k === "more" && (
+              <div className={s.more}>
+                {more.map(([key, Icon]) => (
+                  <button
+                    aria-pressed={tool === key}
+                    title={e.hint(
+                      key,
+                      key === "story"
+                        ? "Story Frame"
+                        : key[0].toUpperCase() + key.slice(1),
+                    )}
+                    key={key}
+                    onClick={() => e.tool(key as Tool)}
+                  >
+                    <Icon />
+                    {key === "story"
                       ? "Story Frame"
-                      : key[0].toUpperCase() + key.slice(1),
-                  )}
-                  key={key}
-                  onClick={() => e.tool(key as Tool)}
-                >
-                  <Icon />
-                  {key === "story"
-                    ? "Story Frame"
-                    : key[0].toUpperCase() + key.slice(1)}
+                      : key[0].toUpperCase() + key.slice(1)}
+                  </button>
+                ))}
+              </div>
+            )}
+            {k === "share" && (
+              <>
+                <h3>Share from this device</h3>
+                <p>
+                  {e.cloud
+                    ? "Signed in · " + e.state.sync
+                    : "Guest boards are stored only in this browser."}
+                </p>
+                <button onClick={() => e.exportImage("copy")}>
+                  <Copy />
+                  Copy {e.ids.size ? "selection" : "board"} as image
                 </button>
-              ))}
-            </div>
-          )}
-          {k === "share" && (
-            <>
-              <h3>Share from this device</h3>
-              <p>
-                {e.cloud
-                  ? "Signed in · " + e.state.sync
-                  : "Guest boards are stored only in this browser."}
-              </p>
-              <button onClick={() => e.exportImage("copy")}>
-                <Copy />
-                Copy {e.ids.size ? "selection" : "board"} as image
-              </button>
-              <button onClick={() => e.exportImage("download")}>
-                <Download />
-                Export PNG
-              </button>
-              <button onClick={() => e.tool("story")}>
-                <Scan />
-                Story Frame
-              </button>
-              <button onClick={() => e.backup()}>
-                <Download />
-                Editable backup
-              </button>
-            </>
-          )}
-          {k === "zoom" && (
-            <>
-              <button onClick={() => e.zoom(1.25)}>
-                Zoom in<small>{e.shortcut("zoomIn")}</small>
-              </button>
-              <button onClick={() => e.zoom(0.8)}>
-                Zoom out<small>{e.shortcut("zoomOut")}</small>
-              </button>
-              <button
-                onClick={() => {
-                  e.fit();
-                  e.menu("");
-                }}
-              >
-                Fit to content<small>{e.shortcut("fit")}</small>
-              </button>
-              <button
-                disabled={!e.ids.size}
-                onClick={() => {
-                  e.fit(true);
-                  e.menu("");
-                }}
-              >
-                Zoom to selection<small>{e.shortcut("fitSelection")}</small>
-              </button>
-              <button
-                onClick={() => {
-                  e.fit(false, true);
-                  e.menu("");
-                }}
-              >
-                Reset to 100%<small>{e.shortcut("resetZoom")}</small>
-              </button>
-            </>
-          )}
-        </motion.section>
-      )}
+                <button onClick={() => e.exportImage("download")}>
+                  <Download />
+                  Export PNG
+                </button>
+                <button onClick={() => e.tool("story")}>
+                  <Scan />
+                  Story Frame
+                </button>
+                <button onClick={() => e.backup()}>
+                  <Download />
+                  Editable backup
+                </button>
+              </>
+            )}
+            {k === "zoom" && (
+              <>
+                <button onClick={() => e.zoom(1.25)}>
+                  Zoom in<small>{e.shortcut("zoomIn")}</small>
+                </button>
+                <button onClick={() => e.zoom(0.8)}>
+                  Zoom out<small>{e.shortcut("zoomOut")}</small>
+                </button>
+                <button
+                  onClick={() => {
+                    e.fit();
+                    e.menu("");
+                  }}
+                >
+                  Fit to content<small>{e.shortcut("fit")}</small>
+                </button>
+                <button
+                  disabled={!e.ids.size}
+                  onClick={() => {
+                    e.fit(true);
+                    e.menu("");
+                  }}
+                >
+                  Zoom to selection<small>{e.shortcut("fitSelection")}</small>
+                </button>
+                <button
+                  onClick={() => {
+                    e.fit(false, true);
+                    e.menu("");
+                  }}
+                >
+                  Reset to 100%<small>{e.shortcut("resetZoom")}</small>
+                </button>
+              </>
+            )}
+          </motion.section>
+        )}
     </>
   );
 }

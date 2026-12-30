@@ -187,6 +187,8 @@ export const boardSchema = z
     version: v,
     id,
     name: z.string().max(150),
+    project: z.string().trim().min(1).max(80).optional(),
+    labelColor: color.optional(),
     pages: z.array(pageSchema).min(1).max(500),
   })
   .strict()
@@ -209,6 +211,7 @@ export type Settings = {
   theme: "System" | "Light" | "Dark";
   paper: (typeof papers)[number];
   background: string;
+  accent?: string;
   zoomSpeed: number;
   trackpad: boolean;
   snap: boolean;

@@ -1,0 +1,115 @@
+import { test, expect } from "@playwright/test";
+
+test("organize papers without leaving the active one", async ({ page }) => {
+  await page.goto("/");
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  const rail = page.getByLabel("Workspace sidebar");
+  await button("Toggle sidebar").click();
+  await button("New project").click();
+  await page.getByLabel("Project name").fill("Film studies");
+  await button("Save project").click();
+  await button("New paper in Film studies").click();
+  await page.getByLabel("New board name").fill("Storyboard");
+  await button("Create").click();
+  await expect(button("Rename board")).toHaveText("Storyboard");
+  await button("Untitled").dblclick();
+  const name = page.getByLabel("Rename paper");
+  await name.fill("Discard");
+  await name.press("Escape");
+  await button("Untitled").dblclick();
+  await name.fill("References");
+  await name.press("Enter");
+  await button("Options for References").click();
+  const blue = rail.getByRole("button", { name: "Blue", exact: true });
+  await blue.click();
+  await expect(blue).toHaveAttribute("aria-pressed", "true");
+  await page
+    .getByLabel("Move to project")
+    .selectOption({ label: "Film studies" });
+  await expect(
+    rail.getByRole("button", { name: /Film studies 2/ }),
+  ).toBeVisible();
+  await expect(button("Rename board")).toHaveText("Storyboard");
+  await page.reload();
+  await expect(button("Rename board")).toHaveText("Storyboard");
+  await button("Toggle sidebar").click();
+  const project = rail.getByRole("button", { name: /Film studies 2/ });
+  await project.click();
+  await expect(button("References")).toBeHidden();
+  await project.click();
+  await button("Options for References").click();
+  await expect(blue).toHaveAttribute("aria-pressed", "true");
+});
+
+test("customize paper on a narrow screen", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.goto("/");
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  await button("Toggle sidebar").click();
+  await button("Settings").click();
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  await expect(settings).toBeVisible();
+  await expect(button("Workspace")).toBeInViewport();
+  await button("Forest accent").click();
+  await button("Dark").click();
+  await button("Light").click();
+  await page.getByLabel("Hex color").fill("#fedcba");
+  await page.getByLabel("Hex color").press("Enter");
+  await expect(button("Custom")).toHaveAttribute("aria-pressed", "true");
+  await button("Canvas").click();
+  await button("Images").click();
+  await page.keyboard.press("Escape");
+  await expect(settings).toBeHidden();
+  await expect(page.locator("main")).toHaveCSS(
+    "background-color",
+    "rgb(254, 220, 186)",
+  );
+});
+test("Enter creates a folder and papers, including custom folder tint", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const click = (name: string) =>
+    page.getByRole("button", { name, exact: true }).click();
+  const submit = async (name: string, value: string) => {
+    const input = page.getByLabel(name, { exact: true });
+    await input.fill(value);
+    await input.press("Enter");
+  };
+  await click("Toggle sidebar");
+  await click("New project");
+  await submit("Project name", "Illustration");
+  await expect(page.getByLabel("New board name")).toBeFocused();
+  await submit("New board name", "Portrait");
+  await expect(page.getByRole("button", { name: "Rename board" })).toHaveText(
+    "Portrait",
+  );
+  await click("New paper in Illustration");
+  await submit("New board name", "Gesture");
+  await expect(page.getByRole("button", { name: "Rename board" })).toHaveText(
+    "Gesture",
+  );
+  await click("Project color for Illustration");
+  await click("Sage folder");
+  await expect(page.getByLabel("Sage folder")).toBeHidden();
+  await click("Project color for Illustration");
+  await page.locator('input[name="tint"]').fill("#cb641a");
+  await click("Apply folder color");
+  await expect(page.locator('input[name="tint"]')).toBeHidden();
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Rename board" })).toHaveText(
+    "Gesture",
+  );
+  await click("Toggle sidebar");
+  await expect(
+    page.getByRole("button", { name: /Illustration 2/ }).locator("svg"),
+  ).toHaveCSS("color", "rgb(203, 100, 26)");
+  await click("New project");
+  await submit("Project name", "Draft");
+  await page.keyboard.press("Escape");
+  await page.reload();
+  await click("Toggle sidebar");
+  await expect(page.getByRole("button", { name: /Draft 0/ })).toBeVisible();
+});

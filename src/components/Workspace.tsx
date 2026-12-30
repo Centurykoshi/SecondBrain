@@ -71,7 +71,12 @@ export default function Workspace({
   return (
     <MotionConfig reducedMotion={e.reduce ? "always" : "user"}>
       <main
-        style={{ "--workspace": e.bg } as React.CSSProperties}
+        style={
+          {
+            "--workspace": e.bg,
+            "--blue": e.prefs.accent,
+          } as React.CSSProperties
+        }
         className={s.board + " " + (dark ? s.dark : "")}
         onPointerDown={(ev) => {
           if (

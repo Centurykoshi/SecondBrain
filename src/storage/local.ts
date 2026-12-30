@@ -167,6 +167,8 @@ export class Local implements BoardRepository, AssetStore {
         .map((m) => ({
           id: m.board.id,
           name: m.board.name,
+          project: m.board.project,
+          labelColor: m.board.labelColor,
           updated: m.updated || 0,
         }))
         .sort((a, b) => b.updated - a.updated),

@@ -220,7 +220,7 @@ export class Cloud extends Local {
   override async saveBoard(b: Board, session?: Session) {
     await super.saveBoard(b, session);
     if (this.closed) return;
-    this.active = b.id;
+    if (session) this.active = b.id;
     this.show("Syncing…");
     this.repeat = true;
     clearTimeout(this.timer);
@@ -237,7 +237,12 @@ export class Cloud extends Local {
       ...local,
       ...[...this.remote.values()]
         .filter((r) => !ids.has(r.id))
-        .map((r) => ({ ...r, updated: 0 })),
+        .map((r) => ({
+          ...r,
+          project: undefined,
+          labelColor: undefined,
+          updated: 0,
+        })),
     ];
   }
   override async getBoard(id: string) {

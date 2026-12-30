@@ -155,9 +155,14 @@ export class Document {
   renameBoard(value: string) {
     const name = value.trim().slice(0, 150);
     if (!name || name === this.board.name) return;
-    this.board = { ...this.board, name };
+    this.updateDetails({ name });
+  }
+  updateDetails(
+    details: Partial<Pick<Board, "name" | "project" | "labelColor">>,
+  ) {
+    this.board = { ...this.board, ...details };
     for (const item of [...this.past, ...this.future])
-      item.board = { ...item.board, name };
+      item.board = { ...item.board, ...details };
     this.refresh();
     this.schedule(true);
   }

@@ -368,7 +368,7 @@ export class Editor extends View {
     this.replace(rows, Object.keys(p)[0] + [...this.ids].join());
   }
   typing(ev: Event) {
-    if (["account", "help"].includes(this.state.popup)) return true;
+    if (["account", "help", "settings"].includes(this.state.popup)) return true;
     return (
       ev.target instanceof Element &&
       !!ev.target.closest("input,select,textarea,[contenteditable=true]")
@@ -378,7 +378,7 @@ export class Editor extends View {
     if (
       ev.defaultPrevented ||
       ev.isComposing ||
-      ["account", "help"].includes(this.state.popup)
+      ["account", "help", "settings"].includes(this.state.popup)
     )
       return;
     const k = ev.key.toLowerCase();

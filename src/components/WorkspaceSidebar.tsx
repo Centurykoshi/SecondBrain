@@ -1,8 +1,16 @@
 import { AccountButton } from "./AccountPanel";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import { motion } from "motion/react";
 import {
   PanelsLeftBottom,
+  Folder,
+  Plus,
+  Ellipsis,
+  FileText,
+  Check,
+  FolderPlus,
+  Palette,
+  Trash2,
   Search,
   SquarePen,
   Settings,
@@ -22,7 +30,8 @@ import type { Editor } from "../editor/Editor";
 import s from "./Board.module.css";
 
 type Props = { e: Editor };
-type Row = { name: string; id: string; updated: number };
+type Details = { project?: string; labelColor?: string; name?: string };
+type Row = Details & { name: string; id: string; updated: number };
 function bucket(t: number) {
   if (!t) return "Earlier";
   const d = new Date(),
@@ -78,16 +87,73 @@ export function WorkspaceSidebar({ e }: Props) {
     [collapsed, fold] = useState(false);
   const [busy, markBusy] = useState(false);
   const [opened] = useState(() => Date.now());
+  const [tints, setTints] = useState<Record<string, string>>({});
+  const [palette, setPalette] = useState("");
+  const [problem, report] = useState("");
+  const [moving, setMoving] = useState("");
+  const submitting = useRef(false);
+  const folderVersion = useRef(0);
+  const projectInput = useRef<HTMLInputElement>(null);
+  const paperInput = useRef<HTMLInputElement>(null);
+  function beginProject(board = "") {
+    report("");
+    setMoving(board);
+    setPalette("");
+    show("");
+    create(true);
+    setMode("browse");
+    fold(false);
+    requestAnimationFrame(() => projectInput.current?.focus());
+  }
+  function submitEnter(ev: React.KeyboardEvent<HTMLInputElement>) {
+    if (ev.key === "Enter" && !ev.nativeEvent.isComposing) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (!ev.repeat) ev.currentTarget.form?.requestSubmit();
+    }
+  }
+  const [folders, setFolders] = useState<string[]>([]);
+  const [hidden, hide] = useState<string[]>([]);
+  const [editing, edit] = useState("");
+  const [options, show] = useState("");
+  const [creating, create] = useState(false);
+  const [target, setTarget] = useState("");
+  const timer = useRef<number | undefined>(undefined);
+  const [revision, refresh] = useState(0);
   const sync = e.state.sync;
   const id = e.board.id,
     name = e.board.name;
   useEffect(() => {
+    const dismiss = (ev: PointerEvent) => {
+      if (!(ev.target as Element).closest("[data-organize]")) show("");
+      if (!(ev.target as Element).closest("[data-project]")) setPalette("");
+    };
+    document.addEventListener("pointerdown", dismiss);
+    return () => {
+      clearTimeout(timer.current);
+      document.removeEventListener("pointerdown", dismiss);
+    };
+  }, []);
+  useEffect(() => {
     let live = true;
+    const version = folderVersion.current;
     void e
       .flush()
-      .then(() => e.repo.listBoards())
-      .then((saved) => {
-        if (live) setRows(saved);
+      .then(async () =>
+        Promise.all([
+          e.repo.listBoards(),
+          (await e.repo.db).get("prefs", "projects:v1"),
+          (await e.repo.db).get("prefs", "folderTints:v1"),
+        ]),
+      )
+      .then(([saved, projects, colors]) => {
+        if (live) {
+          setRows(saved);
+          if (version === folderVersion.current) {
+            setFolders(projects || []);
+            setTints(colors || {});
+          }
+        }
       })
       .catch(() => {
         if (live) e.message("This browser cannot list saved boards.");
@@ -95,14 +161,29 @@ export function WorkspaceSidebar({ e }: Props) {
     return () => {
       live = false;
     };
-  }, [e, id, name, sync]);
-  const items = [
-    { id, name, updated: opened },
+  }, [e, id, name, sync, revision]);
+  const all: Row[] = [
+    {
+      id,
+      name,
+      updated: opened,
+      project: e.board.project,
+      labelColor: e.board.labelColor,
+    },
     ...rows.filter((r) => r.id !== id),
-  ].filter(
+  ];
+  const projects = Array.from(
+    new Set([
+      ...folders,
+      ...all.flatMap((b) => (b.project ? [b.project] : [])),
+    ]),
+  );
+  const items = all.filter(
     (r) =>
       mode !== "search" ||
-      r.name.toLowerCase().includes(query.trim().toLowerCase()),
+      (r.name + " " + (r.project || ""))
+        .toLowerCase()
+        .includes(query.trim().toLowerCase()),
   );
   const mobile = () => matchMedia("(max-width: 819px)").matches;
   function closeSmall() {
@@ -130,6 +211,7 @@ export function WorkspaceSidebar({ e }: Props) {
       }
       const board = key ? await e.repo.getBoard(key) : newBoard(title);
       if (!board) throw Error("Board unavailable");
+      if (!key && target) board.project = target;
       await e.open(board);
       await e.flush();
       setMode("browse");
@@ -142,10 +224,252 @@ export function WorkspaceSidebar({ e }: Props) {
       markBusy(false);
     }
   }
-  const make = () => {
+  const make = (project = "") => {
+    show("");
+    create(false);
+    setPalette("");
+    report("");
+    setTarget(project);
+    requestAnimationFrame(() => paperInput.current?.focus());
+    hide((h) => h.filter((x) => x !== project));
     setMode("new");
     fold(false);
   };
+  async function change(row: Row, details: Details) {
+    if (busy || !e.ready) return;
+    markBusy(true);
+    try {
+      if (row.id === e.board.id) {
+        e.updateDetails(details);
+        await e.flush();
+      } else {
+        const board = await e.repo.getBoard(row.id);
+        if (!board) throw Error();
+        await e.repo.saveBoard({ ...board, ...details });
+      }
+      refresh((v) => v + 1);
+      if (details.project) hide((h) => h.filter((x) => x !== details.project));
+    } catch {
+      e.message("Could not update this paper. Try again.");
+    } finally {
+      markBusy(false);
+    }
+  }
+  async function saveFolder(
+    project: string,
+    action: "create" | "remove" | "tint",
+    color = "",
+  ) {
+    if (submitting.current) return false;
+    submitting.current = true;
+    report("");
+    try {
+      const db = await e.repo.db;
+      const tx = db.transaction("prefs", "readwrite");
+      const names: string[] = (await tx.store.get("projects:v1")) || [];
+      const colors: Record<string, string> =
+        (await tx.store.get("folderTints:v1")) || {};
+      if (
+        action === "create" &&
+        [...projects, ...names].some(
+          (f) => f.toLowerCase() === project.toLowerCase(),
+        )
+      ) {
+        report("Choose a different project name.");
+        return false;
+      }
+      const next =
+        action === "remove"
+          ? names.filter((f) => f !== project)
+          : Array.from(new Set([project, ...names]));
+      if (action === "remove" || !color) delete colors["#" + project];
+      else colors["#" + project] = color;
+      await tx.store.put(next, "projects:v1");
+      await tx.store.put(colors, "folderTints:v1");
+      await tx.done;
+      folderVersion.current++;
+      setFolders(next);
+      setTints(colors);
+      setPalette("");
+      return true;
+    } catch {
+      report(
+        "Couldn’t save this project. Check browser storage and try again.",
+      );
+      return false;
+    } finally {
+      submitting.current = false;
+    }
+  }
+  function row(b: Row) {
+    const open = options === b.id;
+    const rename = () => {
+      clearTimeout(timer.current);
+      show("");
+      edit(b.id);
+    };
+    return (
+      <div key={b.id} data-organize="" className={s.entry}>
+        {editing === b.id ? (
+          <input
+            className={s.rename}
+            autoFocus
+            aria-label="Rename paper"
+            defaultValue={b.name}
+            maxLength={150}
+            onFocus={(ev) => ev.target.select()}
+            onKeyDown={(ev) => {
+              if (ev.nativeEvent.isComposing) return;
+              if (ev.key === "Escape") {
+                ev.stopPropagation();
+                ev.currentTarget.value = b.name;
+                ev.currentTarget.blur();
+              }
+              if (ev.key === "Enter") ev.currentTarget.blur();
+            }}
+            onBlur={(ev) => {
+              edit("");
+              const value = ev.target.value.trim();
+              if (value && value !== b.name) void change(b, { name: value });
+            }}
+          />
+        ) : (
+          <div className={s.fileLine} data-active={b.id === id}>
+            <button
+              aria-current={b.id === id ? "page" : undefined}
+              title={b.name}
+              onDoubleClick={rename}
+              onKeyDown={(ev) => {
+                if (ev.key === "F2") {
+                  ev.preventDefault();
+                  rename();
+                }
+              }}
+              onClick={(ev) => {
+                clearTimeout(timer.current);
+                if (ev.detail > 1) return;
+                if (!ev.detail || matchMedia("(pointer:coarse)").matches)
+                  void switchTo(b.id);
+                else
+                  timer.current = window.setTimeout(
+                    () => void switchTo(b.id),
+                    300,
+                  );
+              }}
+            >
+              <FileText
+                style={{
+                  color: b.labelColor,
+                  fill: b.labelColor ? b.labelColor + "25" : undefined,
+                }}
+              />
+              <span style={{ color: b.labelColor }}>{b.name}</span>
+            </button>
+            <button
+              aria-label={"Options for " + b.name}
+              aria-expanded={open}
+              onClick={() => {
+                clearTimeout(timer.current);
+                create(false);
+                show(open ? "" : b.id);
+              }}
+            >
+              <Ellipsis />
+            </button>
+          </div>
+        )}
+        {open && (
+          <div
+            className={s.organize}
+            ref={(node) => {
+              if (node && !creating) node.scrollIntoView({ block: "nearest" });
+            }}
+          >
+            <button onClick={rename}>
+              <PencilLine />
+              Rename
+            </button>
+            <div className={s.swatches} aria-label="Paper color">
+              {Object.entries({
+                Default: "",
+                Red: "#c54d47",
+                Amber: "#ad690b",
+                Green: "#218256",
+                Blue: "#3676ca",
+                Purple: "#8955c4",
+                Pink: "#c34684",
+              }).map(([label, c]) => (
+                <button
+                  key={label}
+                  title={label}
+                  aria-label={label}
+                  aria-pressed={(b.labelColor || "") === c}
+                  style={{ backgroundColor: c || "var(--muted)" }}
+                  onClick={() => void change(b, { labelColor: c || undefined })}
+                >
+                  {(b.labelColor || "") === c && <Check />}
+                </button>
+              ))}
+            </div>
+            <label>
+              Move to
+              <select
+                aria-label="Move to project"
+                value={b.project || ""}
+                onChange={(ev) => {
+                  if (ev.target.selectedIndex === projects.length + 1) {
+                    beginProject(b.id);
+                    return;
+                  }
+                  void change(b, { project: ev.target.value || undefined });
+                  show("");
+                }}
+              >
+                <option value="">No project</option>
+                {projects.map((f) => (
+                  <option key={f}>{f}</option>
+                ))}
+                <option value=":new:">New project…</option>
+              </select>
+            </label>
+          </div>
+        )}
+      </div>
+    );
+  }
+  const paperForm = (
+    <form
+      key={target}
+      className={s.newFile}
+      onSubmit={(ev) => {
+        ev.preventDefault();
+        const val = String(new FormData(ev.currentTarget).get("name")).trim();
+        if (val) void switchTo(undefined, val);
+      }}
+    >
+      <input
+        ref={paperInput}
+        onKeyDown={submitEnter}
+        name="name"
+        aria-label="New board name"
+        placeholder={target ? "Paper name" : "Board name"}
+        autoFocus
+        required
+        maxLength={150}
+      />
+      <button className={s.blue} type="submit">
+        Create
+      </button>
+      <button
+        type="button"
+        aria-label="Cancel new board"
+        onClick={() => setMode("browse")}
+      >
+        <X />
+      </button>
+    </form>
+  );
+  const loose = items.filter((b) => !b.project);
   return (
     <>
       <button
@@ -161,6 +485,14 @@ export function WorkspaceSidebar({ e }: Props) {
         animate={{ x: 0, opacity: 1 }}
         transition={{ duration: e.reduce ? 0 : 0.16, ease: "easeOut" }}
         onKeyDown={(ev) => {
+          if (ev.key === "Escape" && (creating || options || palette)) {
+            setPalette("");
+            report("");
+            ev.stopPropagation();
+            create(false);
+            show("");
+            return;
+          }
           if (ev.key === "Escape" && mode !== "browse") {
             ev.stopPropagation();
             setMode("browse");
@@ -173,7 +505,11 @@ export function WorkspaceSidebar({ e }: Props) {
             <PanelsLeftBottom />
           </span>
           <strong>Second Brain</strong>
-          <button onClick={make} aria-label="Create board" title="Create board">
+          <button
+            onClick={() => make()}
+            aria-label="Create board"
+            title="Create board"
+          >
             <SquarePen />
           </button>
           <button
@@ -229,41 +565,11 @@ export function WorkspaceSidebar({ e }: Props) {
               Search…
             </button>
           )}
-          <button onClick={make}>
+          <button onClick={() => make()}>
             <SquarePen />
             New file
           </button>
-          {mode === "new" && (
-            <form
-              className={s.newFile}
-              onSubmit={(ev) => {
-                ev.preventDefault();
-                const val = String(
-                  new FormData(ev.currentTarget).get("name"),
-                ).trim();
-                if (val) void switchTo(undefined, val);
-              }}
-            >
-              <input
-                name="name"
-                aria-label="New board name"
-                placeholder="Board name"
-                autoFocus
-                required
-                maxLength={150}
-              />
-              <button className={s.blue} type="submit">
-                Create
-              </button>
-              <button
-                type="button"
-                aria-label="Cancel new board"
-                onClick={() => setMode("browse")}
-              >
-                <X />
-              </button>
-            </form>
-          )}
+          {mode === "new" && !target && paperForm}
           <button
             aria-expanded={mode === "manage"}
             onClick={() => setMode(mode === "manage" ? "browse" : "manage")}
@@ -304,22 +610,211 @@ export function WorkspaceSidebar({ e }: Props) {
         </div>
         <div className={s.rule} />
         <div className={s.files} aria-label="Recent boards">
-          {!collapsed &&
-            items.map((b, i) => (
-              <div key={b.id}>
-                {(!i || bucket(items[i - 1].updated) !== bucket(b.updated)) && (
-                  <h3>{bucket(b.updated)}</h3>
-                )}
+          {!collapsed && (
+            <>
+              <div className={s.projectsTitle}>
+                <h3>Projects</h3>
                 <button
-                  aria-current={b.id === id ? "page" : undefined}
-                  title={b.name}
-                  onClick={() => void switchTo(b.id)}
+                  title="New project"
+                  aria-label="New project"
+                  onClick={() => beginProject()}
                 >
-                  <span>{b.name}</span>
+                  <FolderPlus />
                 </button>
               </div>
-            ))}
-          {!collapsed && !items.length && <p>No matching boards</p>}
+              {problem && <p role="alert">{problem}</p>}
+              {creating && (
+                <form
+                  className={s.newFile}
+                  onSubmit={async (ev) => {
+                    ev.preventDefault();
+                    const project = String(
+                      new FormData(ev.currentTarget).get("project"),
+                    ).trim();
+                    if (!project) {
+                      report("Enter a project name.");
+                      return;
+                    }
+                    if (!(await saveFolder(project, "create"))) return;
+                    const selected = all.find((b) => b.id === moving);
+                    create(false);
+                    show("");
+                    filter("");
+                    hide((prev) => prev.filter((f) => f !== project));
+                    if (selected) {
+                      setMode("browse");
+                      await change(selected, { project });
+                    } else make(project);
+                  }}
+                  data-organize=""
+                >
+                  <input
+                    autoFocus
+                    maxLength={80}
+                    required
+                    ref={projectInput}
+                    onKeyDown={submitEnter}
+                    name="project"
+                    placeholder="Project name"
+                    aria-label="Project name"
+                  />
+                  <button
+                    type="submit"
+                    className={s.blue}
+                    aria-label="Save project"
+                  >
+                    Create
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Cancel project"
+                    onClick={() => {
+                      create(false);
+                      report("");
+                    }}
+                  >
+                    <X />
+                  </button>
+                </form>
+              )}
+              {projects.map((f) => {
+                const members = items.filter((b) => b.project === f);
+                if (
+                  mode === "search" &&
+                  !members.length &&
+                  !f.toLowerCase().includes(query.toLowerCase())
+                )
+                  return null;
+                const tint = tints["#" + f];
+                const expanded = mode === "search" || !hidden.includes(f);
+                return (
+                  <div
+                    key={f}
+                    data-project=""
+                    style={{ "--folder": tint } as React.CSSProperties}
+                  >
+                    <div className={s.fileLine}>
+                      <button
+                        aria-expanded={expanded}
+                        onClick={() =>
+                          hide(
+                            expanded
+                              ? [...hidden, f]
+                              : hidden.filter((x) => x !== f),
+                          )
+                        }
+                      >
+                        {expanded ? (
+                          <FolderOpen className={s.folderIcon} />
+                        ) : (
+                          <Folder className={s.folderIcon} />
+                        )}
+                        <span>{f}</span>
+                        <small>{members.length}</small>
+                      </button>
+                      <button
+                        aria-label={"Project color for " + f}
+                        title="Project color"
+                        aria-expanded={palette === f}
+                        onClick={() => setPalette(palette === f ? "" : f)}
+                      >
+                        <Palette />
+                      </button>
+                      <button
+                        aria-label={"New paper in " + f}
+                        title="New paper"
+                        onClick={() => make(f)}
+                      >
+                        <Plus />
+                      </button>
+                    </div>
+                    {palette === f && (
+                      <div className={s.organize}>
+                        <div className={s.swatches}>
+                          {Object.entries({
+                            Ink: "",
+                            Terracotta: "#bb6047",
+                            Ochre: "#b47a23",
+                            Sage: "#498367",
+                            Lagoon: "#22798c",
+                            Iris: "#7762bd",
+                            Mulberry: "#ad5080",
+                          }).map(([label, c]) => (
+                            <button
+                              key={label}
+                              aria-label={label + " folder"}
+                              title={label}
+                              aria-pressed={(tint || "") === c}
+                              style={{ backgroundColor: c || "var(--muted)" }}
+                              onClick={() => void saveFolder(f, "tint", c)}
+                            >
+                              {(tint || "") === c && <Check />}
+                            </button>
+                          ))}
+                        </div>
+                        <form
+                          onSubmit={(ev) => {
+                            ev.preventDefault();
+                            void saveFolder(
+                              f,
+                              "tint",
+                              String(
+                                new FormData(ev.currentTarget).get("tint"),
+                              ),
+                            );
+                          }}
+                        >
+                          <label>
+                            Custom
+                            <input
+                              name="tint"
+                              type="color"
+                              defaultValue={tint || "#498367"}
+                            />
+                            <button
+                              type="submit"
+                              aria-label="Apply folder color"
+                            >
+                              <Check />
+                            </button>
+                          </label>
+                        </form>
+                        {!all.some((b) => b.project === f) && (
+                          <button onClick={() => void saveFolder(f, "remove")}>
+                            <Trash2 />
+                            Remove empty project
+                          </button>
+                        )}
+                      </div>
+                    )}
+                    {expanded && (
+                      <div className={s.members}>
+                        {mode === "new" && target === f ? (
+                          paperForm
+                        ) : !members.length && mode !== "search" ? (
+                          <button onClick={() => make(f)}>
+                            <Plus />
+                            Add first paper
+                          </button>
+                        ) : null}
+                        {members.map(row)}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+              {loose.map((b, i) => (
+                <div key={b.id}>
+                  {(!i ||
+                    bucket(loose[i - 1].updated) !== bucket(b.updated)) && (
+                    <h3>{bucket(b.updated)}</h3>
+                  )}
+                  {row(b)}
+                </div>
+              ))}
+              {!items.length && <p>No matching boards</p>}
+            </>
+          )}
         </div>
         <div className={s.rule} />
         <footer>

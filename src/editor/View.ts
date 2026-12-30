@@ -88,7 +88,7 @@ export class View extends Document {
         ? "#ffffff"
         : this.prefs.paper === "Charcoal" || this.state.dark
           ? "#202124"
-          : "#f8f9fb";
+          : "#f8f3e9";
   }
   left = 0;
   xy = (event: MouseEvent) => ({
