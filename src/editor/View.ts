@@ -837,11 +837,10 @@ export class View extends Document {
         return "unavailable";
       }
       if (target.board !== origin) {
-        const opened = await this.open(b, () =>
+        await this.open(b, () =>
           this.repo === repo && this.board === originBoard && this.pid === originPage &&
           !this.busy && !this.state.edit && !this.failed && !repo.volatile,
         );
-        if (!opened) return "blocked";
       }
       if (
         this.repo !== repo ||

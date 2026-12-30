@@ -263,11 +263,11 @@ export class Document {
   }
   async open(board?: Board, stillCurrent?: () => boolean) {
     await this.flush();
-    if (stillCurrent && !stillCurrent()) return false;
+    if (stillCurrent && !stillCurrent()) throw Error("The active paper changed.");
     const saved = board && (await this.repo.session(board.id));
     // Linked-paper navigation must not replace a different paper chosen
     // while reading the destination session. Normal open callers are unchanged.
-    if (stillCurrent && !stillCurrent()) return false;
+    if (stillCurrent && !stillCurrent()) throw Error("The active paper changed.");
     this.board = board || newBoard();
     this.pid =
       this.board.pages.find((p) => p.id === saved?.page && !p.deleted)?.id ||
@@ -297,7 +297,6 @@ export class Document {
     this.rebuild();
     this.tool("select");
     this.schedule(!board || (!saved && !this.repo.revisions.has(board.id)));
-    return true;
   }
   private trackArrow(s: Shape, add: boolean) {
     if (s.kind !== "arrow") return;
