@@ -30,9 +30,9 @@ export default function Page(props: Parameters<typeof AccountWorkspace>[0]) {
 async function AccountWorkspace({
   searchParams,
 }: {
-  searchParams: Promise<{ authError?: string | string[] }>;
+  searchParams: Promise<{ authError?: string | string[]; workspace?: string }>;
 }) {
-  const { authError } = await searchParams;
+  const { authError, workspace } = await searchParams;
   const h = await headers();
   let account;
   if (auth && h.get("cookie")?.includes("secondbrain.session_token")) {
@@ -41,7 +41,8 @@ async function AccountWorkspace({
   }
   return (
     <Workspace
-      account={account}
+      account={workspace === "device" ? undefined : account}
+      deviceMode={workspace === "device" && !!account}
       accountsEnabled={!!auth}
       googleEnabled={googleEnabled}
       initialGoogleError={authError === "google"}

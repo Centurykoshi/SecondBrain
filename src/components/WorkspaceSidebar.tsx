@@ -1,6 +1,6 @@
 import { RecycleBin } from "./RecycleBin";
 import type { BinTarget } from "../storage/bin";
-import { AccountButton } from "./AccountPanel";
+import { AccountButton, switchWorkspace } from "./AccountPanel";
 import { useEffect, useLayoutEffect, useState, useRef } from "react";
 import { createPortal } from "react-dom";
 import { motion } from "motion/react";
@@ -82,7 +82,7 @@ export function BoardName({ e }: Props) {
   );
 }
 
-export function WorkspaceSidebar({ e }: Props) {
+export function WorkspaceSidebar({ e, deviceMode }: Props & {deviceMode?:boolean}) {
   const [rows, setRows] = useState<Row[]>([]),
     [query, filter] = useState(""),
     [mode, setMode] = useState<"browse" | "search" | "manage">("browse"),
@@ -922,7 +922,7 @@ export function WorkspaceSidebar({ e }: Props) {
           aria-expanded={!collapsed}
           onClick={() => fold(!collapsed)}
         >
-          My workspace <ChevronDown className={s.trailing} />
+          {deviceMode ? "On this device" : "My workspace"} <ChevronDown className={s.trailing} />
         </button>
         <div className={s.files} aria-label="Recent boards" data-paper-list="">
           {!collapsed && (
@@ -1168,7 +1168,16 @@ export function WorkspaceSidebar({ e }: Props) {
             <Keyboard />
           </button>
           </div>
-          {e.accountsEnabled ? (
+          {e.cloud && (
+            <button disabled={busy} onClick={()=>void switchWorkspace(e,true)}>
+              <HardDrive /> On this device
+            </button>
+          )}
+          {deviceMode ? (
+            <button className={s.accountButton} onClick={()=>void switchWorkspace(e,false)}>
+              <NotebookPen /> Back to my account
+            </button>
+          ) : e.accountsEnabled ? (
             <AccountButton e={e} />
           ) : (
             <div className={s.localLine}>

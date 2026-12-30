@@ -1,5 +1,6 @@
 "use client";
 import type { Account } from "../storage/cloud";
+import { deviceSummary } from "../storage/devicePapers";
 import { AccountPanel } from "./AccountPanel";
 import { useLayoutEffect, useState, useRef } from "react";
 import { useShallow } from "zustand/react/shallow";
@@ -54,15 +55,17 @@ const tools = [
 export default function Workspace({
   account,
   accountsEnabled = false,
+  deviceMode = false,
   googleEnabled = false,
   initialGoogleError = false,
 }: {
   account?: Account;
   accountsEnabled?: boolean;
+  deviceMode?: boolean;
   googleEnabled?: boolean;
   initialGoogleError?: boolean;
 }) {
-  const [e] = useState(() => new Editor(account, accountsEnabled));
+  const [e] = useState(() => new Editor(account, accountsEnabled && !deviceMode));
   const u = useStore(
     e.ui,
     useShallow(({ zoom, ...state }) => ({
@@ -90,6 +93,10 @@ export default function Workspace({
     if (checkedGoogleResult.current || !e.ready) return;
     checkedGoogleResult.current = true;
     const url = new URL(location.href);
+    if (!deviceMode && url.searchParams.has("workspace")) {
+      url.searchParams.delete("workspace");
+      history.replaceState(history.state, "", url.href);
+    }
     if (url.searchParams.get("signin") === "google") {
       url.searchParams.delete("signin");
       history.replaceState(history.state, "", url.href);
@@ -102,7 +109,24 @@ export default function Workspace({
     url.searchParams.delete("error_description");
     history.replaceState(history.state, "", url.href);
     if (initialGoogleError && accountsEnabled && !e.cloud) e.menu("account");
-  }, [e, u.version, accountsEnabled, initialGoogleError]);
+  }, [e, u.version, accountsEnabled, initialGoogleError, deviceMode]);
+  const ready = e.ready;
+  useLayoutEffect(() => {
+    const cloud = e.cloud;
+    if (!cloud || !ready) return;
+    let live = true;
+    void (async () => {
+      const db = await cloud.db;
+      const seen = await db.get("prefs","device-notice:v1");
+      const found = await deviceSummary(cloud);
+      if (!live || e.cloud !== cloud || e.state.popup || e.state.edit || e.busy) return;
+      if (seen !== found.stamp && found.meaningful && (found.changed || (!found.count && found.projects))) {
+        e.menu("account");
+        await db.put("prefs",found.stamp,"device-notice:v1");
+      }
+    })().catch(()=>{ /* The device switch stays available in the sidebar. */ });
+    return () => { live=false; };
+  },[e,ready]);
   const { tool, popup, notice, status, dark, showStyles } = u;
   const focused = u.focusMode && !popup && !showStyles;
   const sidebar = u.sidebar && !focused;
@@ -130,7 +154,7 @@ export default function Workspace({
             e.menu("");
         }}
       >
-        {sidebar && !walking && <WorkspaceSidebar e={e} />}
+        {sidebar && !walking && <WorkspaceSidebar e={e} deviceMode={deviceMode} />}
         <section
           className={s.surface + " " + (sidebar && !walking ? s.shifted : "")}
           aria-label="Drawing workspace"

@@ -3,6 +3,7 @@ import { useState, useLayoutEffect, useRef } from "react";
 import {
   Cloud,
   CloudOff,
+  HardDrive,
   X,
   LogIn,
   RefreshCw,
@@ -10,10 +11,24 @@ import {
   Eye,
   EyeOff,
 } from "lucide-react";
-import { copyAfterLogin } from "../storage/cloud";
+import { copyDevicePapers, deviceSummary } from "../storage/devicePapers";
 import type { Editor } from "../editor/Editor";
 import s from "./Board.module.css";
 import a from "./AccountPanel.module.css";
+
+export async function switchWorkspace(e: Editor, local: boolean) {
+  try {
+    if (!e.ready || e.busy || e.state.edit) throw Error();
+    await e.flush();
+    if (e.failed || e.repo.volatile) throw Error();
+    location.assign(local ? "/?workspace=device" : "/");
+  } catch {
+    e.message(
+      "Finish editing and save your paper before switching workspaces.",
+      true,
+    );
+  }
+}
 
 function GoogleMark() {
   // Google G mark, in its standard brand colors, on neutral button.
@@ -62,7 +77,7 @@ export function AccountPanel({
   const [create, setCreate] = useState(false);
   const [reveal, setReveal] = useState(false);
   const [busy, setBusy] = useState<
-    "email" | "google" | "sync" | "signout" | null
+    "email" | "google" | "sync" | "copy" | "signout" | null
   >(null);
   const [error, setError] = useState(
     googleError
@@ -71,6 +86,41 @@ export function AccountPanel({
   );
   const cloud = e.cloud,
     status = e.state.sync;
+  const [device, setDevice] =
+    useState<Awaited<ReturnType<typeof deviceSummary>>>();
+  useLayoutEffect(() => {
+    if (!cloud) return;
+    let live = true;
+    void deviceSummary(cloud)
+      .then((result) => {
+        if (live) setDevice(result);
+      })
+      .catch(() => {
+        if (live)
+          setError("Could not read local papers. Check browser storage.");
+      });
+    return () => {
+      live = false;
+    };
+  }, [cloud]);
+  async function copy(only?: string) {
+    if (!cloud) return;
+    try {
+      if (!(await begin("copy"))) return;
+      if (e.failed || cloud.volatile)
+        throw Error("Save your account paper before copying.");
+      await copyDevicePapers(cloud, only);
+      location.replace("/");
+    } catch (err) {
+      fail(
+        err instanceof DOMException
+          ? Error(
+              "Copy failed. Check free space. Your local papers are unchanged.",
+            )
+          : err,
+      );
+    }
+  }
   const close = () => {
     if (!pending.current) {
       onGoogleErrorDismiss?.();
@@ -148,10 +198,6 @@ export function AccountPanel({
                   ? "Could not create an account. Check your email or try signing in."
                   : "Email or password did not match.",
         );
-      if (form?.has("copy")) {
-        const result = await response.json();
-        if (result.user?.id) copyAfterLogin(result.user.id, e.board.id);
-      }
       reload();
     } catch (err) {
       fail(err);
@@ -258,6 +304,52 @@ export function AccountPanel({
             <strong>{cloud.account.email}</strong>
             <span className={a.caption}>{status}</span>
           </div>
+          <section className={a.device}>
+            <strong>
+              <HardDrive size={16} /> On this device
+            </strong>
+            <p className={a.caption}>
+              {device
+                ? device.count +
+                  (device.count === 1 ? " local paper" : " local papers") +
+                  " in this browser. "
+                : ""}
+              Open your local workspace without signing out. Copying keeps the
+              originals here and syncs separate copies to the account above.
+            </p>
+            <button
+              disabled={!!busy}
+              onClick={() => void switchWorkspace(e, true)}
+            >
+              Open local workspace
+            </button>
+            {device &&
+              (device.changed > 0 ||
+                (device.count === 0 && device.projects > 0)) && (
+                <button disabled={!!busy} onClick={() => void copy()}>
+                  {busy === "copy"
+                    ? "Copying…"
+                    : !device.changed
+                      ? "Copy folders to account"
+                      : device.changed === device.count
+                        ? "Copy all to account"
+                        : "Copy new and edited papers"}
+                </button>
+              )}
+            {device?.latest && device.changed > 1 && (
+              <button
+                disabled={!!busy}
+                onClick={() => void copy(device.latest)}
+              >
+                Copy only the last local paper
+              </button>
+            )}
+            {device && device.count > 0 && !device.changed && (
+              <p className={a.caption}>
+                All current local papers have been copied.
+              </p>
+            )}
+          </section>
           <div className={a.accountActions}>
             <button className={a.primary} disabled={!!busy} onClick={sync}>
               <RefreshCw />{" "}
@@ -274,7 +366,7 @@ export function AccountPanel({
           <p className={a.caption}>
             {status !== "Synced"
               ? "Unsynced edits stay in this browser until you sign back in and sync."
-              : "Signing out returns you to your local guest boards."}
+              : "Signing out returns you to your local papers."}
           </p>
         </>
       ) : (
@@ -291,7 +383,7 @@ export function AccountPanel({
           </button>
           <p className={a.googleNote} id="google-note">
             {googleEnabled
-              ? "Guest boards remain on this device when using Google."
+              ? "Your local papers stay available after sign-in."
               : "Google sign-in is not set up yet."}
           </p>
           <div className={a.divider}>or use email</div>
@@ -349,10 +441,6 @@ export function AccountPanel({
                 </span>
               )}
             </div>
-            <label className={a.copy}>
-              <input type="checkbox" name="copy" disabled={!!busy} />{" "}
-              <span>Copy this guest board to my account</span>
-            </label>
             <button type="submit" className={a.primary} disabled={!!busy}>
               {busy === "email"
                 ? create
