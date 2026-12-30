@@ -332,6 +332,12 @@ export type Settings = {
   paper: (typeof papers)[number];
   background: string;
   accent?: string;
+  pattern?: import("./appearance").Pattern;
+  patternColor?: string;
+  patternSpacing?: number;
+  patternOpacity?: number;
+  patternSize?: number;
+  panelTint?: string;
   zoomSpeed: number;
   trackpad: boolean;
   snap: boolean;

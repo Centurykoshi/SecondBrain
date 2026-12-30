@@ -55,9 +55,13 @@ test("customize paper on a narrow screen", async ({ page }) => {
   await button("Forest accent").click();
   await button("Dark").click();
   await button("Light").click();
+  await button("Dots").click();
+  await page.getByLabel("Pattern color hex").fill("#178462");
+  await page.getByLabel("Pattern color hex").press("Enter");
   await page.getByLabel("Hex color").fill("#fedcba");
   await page.getByLabel("Hex color").press("Enter");
-  await expect(button("Custom")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByLabel("Custom", { exact: true })).toHaveValue("#fedcba");
+  await expect(button("Dots")).toHaveAttribute("aria-pressed", "true");
   await button("Canvas").click();
   await button("Images").click();
   await page.keyboard.press("Escape");
@@ -92,10 +96,11 @@ test("Enter creates a folder and papers, including custom folder tint", async ({
   await expect(page.getByRole("button", { name: "Rename board" })).toHaveText(
     "Gesture",
   );
-  await click("Project color for Illustration");
+  await click("Folder options for Illustration");
   await click("Sage folder");
   await expect(page.getByLabel("Sage folder")).toBeHidden();
-  await click("Project color for Illustration");
+  await click("Folder options for Illustration");
+  await click("Custom color");
   await page.locator('input[name="tint"]').fill("#cb641a");
   await click("Apply folder color");
   await expect(page.locator('input[name="tint"]')).toBeHidden();
@@ -145,8 +150,9 @@ test("new projects are named in the list, without a separate Create form", async
   await page.reload();
   await button("Toggle sidebar").click();
   await expect(page.getByRole("button", { name: /Design notes 0/ })).toBeVisible();
-  await button("Project color for Design notes").click();
-  await button("Remove empty project").click();
+  await button("Folder options for Design notes").click();
+  await button("Move to Bin").click();
+  await page.getByRole("dialog", { name: "Move to Bin" }).getByRole("button", { name: "Move to Bin" }).click();
   await expect(page.getByRole("button", { name: /Design notes 0/ })).toHaveCount(0);
   await button("Options for Untitled").click();
   await page.getByLabel("Move to project").selectOption({ label: "New project…" });
@@ -167,7 +173,7 @@ test("papers use inline list naming with safe click-away, cancel and membership"
   const project = page.getByLabel("Project name", { exact: true });
 
   await button("Toggle sidebar").click();
-  await button("New file").click();
+  await button("New paper").click();
   await expect(input).toBeFocused();
   await expect(input).toHaveValue("Untitled 2");
   expect(await input.evaluate((el) => el.closest("form"))).toBeNull();
@@ -179,7 +185,7 @@ test("papers use inline list naming with safe click-away, cancel and membership"
   await expect(button("Rename board")).toHaveText("Storyboard");
 
   // Click-away saves the paper but leaves the selected existing board active.
-  await button("New file").click();
+  await button("New paper").click();
   await input.fill("Draft notes");
   await button("Untitled").click();
   await expect(button("Rename board")).toHaveText("Untitled");
@@ -189,7 +195,7 @@ test("papers use inline list naming with safe click-away, cancel and membership"
   await button("Toggle sidebar").click();
   await expect(button("Draft notes")).toBeVisible();
 
-  await button("Create board").click();
+  await button("New paper").click();
   await input.fill("Discarded paper");
   await input.press("Escape");
   await expect(input).toHaveCount(0);
@@ -266,14 +272,14 @@ test("paper creation and navigation do not close a resized sidebar mid-save", as
   // The new paper is visible before the asynchronous open/save continuation.
   // Resizing at that exact point must not close a desktop-origin sidebar.
   await holdOpenAfterBoardIsVisible();
-  await button("New file").click();
+  await button("New paper").click();
   await input.fill("Resize paper");
   await input.press("Enter");
   await expect(button("Rename board")).toHaveText("Resize paper");
   await page.setViewportSize({ width: 390, height: 800 });
   await finishOpen();
   await expect(rail).toBeVisible();
-  await button("New file").click();
+  await button("New paper").click();
   await expect(input).toBeFocused();
   await input.press("Escape");
 
@@ -295,7 +301,7 @@ test("paper creation and navigation do not close a resized sidebar mid-save", as
   await expect(rail).toBeVisible();
 
   // A genuine mobile-to-mobile Enter still closes the sidebar on success.
-  await button("New file").click();
+  await button("New paper").click();
   await input.fill("Mobile paper");
   await input.press("Enter");
   await expect(button("Rename board")).toHaveText("Mobile paper");
@@ -318,7 +324,7 @@ test("rename stays in the paper row and options float without shifting the list"
   await draft.press("Enter");
   await expect(button("Rename board")).toHaveText("Color study");
   const member = await page.evaluate(() => window.paperboard.board.id);
-  await button("New file").click();
+  await button("New paper").click();
   await draft.fill("Study notes");
   await draft.press("Enter");
   await expect(button("Rename board")).toHaveText("Study notes");
@@ -381,7 +387,7 @@ test("a delayed inactive rename settles before navigation and cannot act across 
   const rename = page.getByLabel("Rename paper", { exact: true });
   await button("Toggle sidebar").click();
   const create = async (name: string) => {
-    await button("New file").click();
+    await button("New paper").click();
     await draft.fill(name);
     await draft.press("Enter");
     await expect(button("Rename board")).toHaveText(name);
@@ -458,7 +464,7 @@ test("a delayed sidebar open cannot overwrite a newer edit to the origin paper",
   await page.waitForFunction(() => window.paperboard?.ready);
   const button = (name:string) => page.getByRole("button",{name,exact:true});
   await button("Toggle sidebar").click();
-  await button("New file").click();
+  await button("New paper").click();
   const draft=page.getByLabel("New board name",{exact:true});
   await draft.fill("Origin paper");
   await draft.press("Enter");
@@ -491,4 +497,36 @@ test("a delayed sidebar open cannot overwrite a newer edit to the origin paper",
   await page.reload();
   await page.waitForFunction(()=>window.paperboard?.ready);
   await expect(button("Rename board")).toHaveText("Newer edit");
+});
+
+test("restore a paper from the full-screen Bin", async ({ page }) => {
+  await page.goto("/");
+  const click = (name: string) =>
+    page.getByRole("button", { name, exact: true }).click();
+  await click("Toggle sidebar");
+  await click("New paper");
+  const input = page.getByLabel("New board name");
+  await input.fill("Sketch");
+  await input.press("Enter");
+  await click("Options for Untitled");
+  await click("Move to Bin");
+  await page
+    .getByRole("dialog", { name: "Move to Bin" })
+    .getByRole("button", { name: "Move to Bin" })
+    .click();
+  await click("Bin");
+  const bin = page.getByRole("dialog", { name: "Bin", exact: true });
+  await expect(bin).toBeVisible();
+  await expect(bin).toHaveCSS("width", "1366px");
+  await expect(bin).toHaveCSS("height", "768px");
+  await click("Papers");
+  await page.getByLabel("Search bin").fill("Untit");
+  await click("Restore Untitled");
+  await expect(
+    page.getByText("Restored Untitled", { exact: true }),
+  ).toBeVisible();
+  await click("Close bin");
+  await expect(
+    page.getByRole("button", { name: "Untitled", exact: true }),
+  ).toBeVisible();
 });

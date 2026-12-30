@@ -1,3 +1,5 @@
+import {Appearance, ColorField} from "./Appearance";
+import {isDark} from "../editor/appearance";
 import { useState, useEffect, useLayoutEffect, useRef, type CSSProperties } from "react";
 import { stabilizationLabel, stabilizationLevel } from "../editor/stabilizer";
 import { motion } from "motion/react";
@@ -35,12 +37,10 @@ import {
   Bold,
   Italic,
   Underline,
-  RotateCcw,
 } from "lucide-react";
 import {
   colors,
   isText,
-  papers,
   type Shape,
   type Tool,
   type Style,
@@ -265,7 +265,7 @@ function Styles({ e }: Props) {
         <>
           <h3>{title}</h3>
           <EditTextAction e={e} />
-          <div className={s.styleLabel}>Color</div>
+          <div className={s.inkPicker}><span>Color</span><ColorField label="Custom ink" color={st.color} on={color=>update({color})} compact/></div>
           <div className={s.grid} role="group" aria-label="Color palette">
             {colors.map((color, i) => {
               const name = [
@@ -573,7 +573,7 @@ export function TextEdit({ e, shape }: { e: Editor; shape: Shape }) {
         lineHeight: "1.25",
         textAlign: shape.align,
         color:
-          e.bg === "#202124" &&
+          isDark(e.bg) &&
           shape.kind === "text" &&
           shape.color === colors[0]
             ? "#f4f5fa"
@@ -602,7 +602,7 @@ function SettingsPanel({ e }: Props) {
     node.showModal();
     return () => node.close();
   }, []);
-  const dark = e.state.dark;
+
   return (
     <dialog
       data-popup=""
@@ -638,121 +638,7 @@ function SettingsPanel({ e }: Props) {
         </nav>
         <section key={tab}>
           <h2>{tab}</h2>
-          {tab === "Appearance" && (
-            <>
-              <p>Choose how the editor and paper look on this device.</p>
-              <h3>Theme</h3>
-              <div className={s.themeChoices}>
-                {(["Light", "Dark", "System"] as const).map((t) => (
-                  <button
-                    key={t}
-                    aria-pressed={p.theme === t}
-                    onClick={() => e.pref({ theme: t })}
-                  >
-                    <span data-theme={t}>
-                      <i />
-                      <i />
-                      <i />
-                    </span>
-                    {t}
-                    {p.theme === t && <Check />}
-                  </button>
-                ))}
-              </div>
-              <div className={s.accentChoices}>
-                <span>Accent color</span>
-                {Object.entries({
-                  Blue: "#2d75e5",
-                  Forest: "#39745f",
-                  Plum: "#8755b9",
-                  Rose: "#bc4166",
-                  Clay: "#b95f35",
-                }).map(([name, color]) => (
-                  <button
-                    key={name}
-                    aria-label={name + " accent"}
-                    aria-pressed={(p.accent || "#2d75e5") === color}
-                    style={{ backgroundColor: color }}
-                    onClick={() => e.pref({ accent: color })}
-                  >
-                    {(p.accent || "#2d75e5") === color && <Check />}
-                  </button>
-                ))}
-              </div>
-              <h3>Paper background</h3>
-              <div className={s.paperChoices}>
-                {papers.map((kind) => (
-                  <button
-                    key={kind}
-                    aria-pressed={kind === p.paper}
-                    onClick={() => e.pref({ paper: kind })}
-                  >
-                    <span
-                      data-paper={kind}
-                      style={{
-                        backgroundColor:
-                          kind === "White"
-                            ? "white"
-                            : kind === "Custom"
-                              ? p.background
-                              : kind === "Charcoal" || dark
-                                ? "#202124"
-                                : "#f8f3e9",
-                      }}
-                    >
-                      {kind === p.paper && <Check />}
-                    </span>
-                    {kind === "Off-white" ? (dark ? "Auto" : "Warm") : kind}
-                  </button>
-                ))}
-              </div>
-              <div className={s.customPaper}>
-                <label>
-                  Custom color
-                  <input
-                    type="color"
-                    value={p.background}
-                    onChange={(ev) =>
-                      e.pref({ paper: "Custom", background: ev.target.value })
-                    }
-                  />
-                </label>
-                <input
-                  key={p.background}
-                  aria-label="Hex color"
-                  defaultValue={p.background}
-                  maxLength={7}
-                  onFocus={(ev) => ev.target.select()}
-                  onKeyDown={(ev) => {
-                    if (ev.key === "Enter") ev.currentTarget.blur();
-                  }}
-                  onBlur={(ev) => {
-                    const hex = ev.target.value.trim().replace(/^#/, "");
-                    if (/^[0-9a-f]{6}$/i.test(hex))
-                      e.pref({
-                        paper: "Custom",
-                        background: "#" + hex.toLowerCase(),
-                      });
-                    else ev.target.value = p.background;
-                  }}
-                />
-              </div>
-              <button
-                className={s.resetLook}
-                onClick={() =>
-                  e.pref({
-                    paper: "Off-white",
-                    theme: "System",
-                    background: "#fbf6ee",
-                    accent: undefined,
-                  })
-                }
-              >
-                <RotateCcw />
-                Reset appearance
-              </button>
-            </>
-          )}
+          {tab === "Appearance" && <Appearance e={e}/>}
           {tab === "Canvas" && (
             <>
               <p>Adjust navigation, alignment and motion.</p>

@@ -24,6 +24,7 @@ import {
   ChevronUp,
   Palette,
 } from "lucide-react";
+import { chrome } from "../editor/appearance";
 import { WorkspaceSidebar, BoardName } from "./WorkspaceSidebar";
 import { MotionConfig } from "motion/react";
 import { commands } from "../editor/shortcuts";
@@ -125,10 +126,7 @@ export default function Workspace({
     <MotionConfig reducedMotion={e.reduce ? "always" : "user"}>
       <main
         style={
-          {
-            "--workspace": e.bg,
-            "--blue": e.prefs.accent,
-          } as React.CSSProperties
+          chrome(e.prefs,dark) as React.CSSProperties
         }
         className={s.board + " " + (dark ? s.dark : "")}
         onPointerDown={(ev) => {

@@ -1893,3 +1893,29 @@
   .sidebar .railTools, .sidebar footer { gap: 1px; }
   .sidebar .management { max-height: 22dvh; overflow-y: auto; }
 }
+
+/* Keep the workspace controls readable even when canvas and app modes differ. */
+.board .top,.board.dark .top{color:var(--canvas-ink);background:color-mix(in srgb,var(--canvas-bg) 94%,transparent)}
+.board .top .separator{color:inherit;opacity:.6}
+.board .top button:enabled:hover{background:var(--canvas-control)}
+.board .sidebar .paperOptions{border-radius:12px;overflow-x:hidden;box-shadow:0 4px 20px #13152119,0 0 0 1px var(--panel-line)}
+.board .sidebar .paperOptions .organize{padding:6px;display:flex;flex-direction:column;gap:2px}
+.board .sidebar .paperOptions .organize>button{display:flex;align-items:center;justify-content:flex-start;gap:10px;min-height:36px;padding:0 10px;width:100%;font-size:13px}
+.board .sidebar .organize label{display:flex;align-items:center;min-height:36px;padding:0 9px;color:var(--ink)}
+.board .sidebar .organize label select{width:60%;border:none;text-align:right;padding:3px;background:transparent;text-overflow:ellipsis;color:var(--muted)}
+.board .sidebar .organize button.danger{color:#b63339}
+.board.dark .sidebar .organize button.danger{color:#ff9c98}
+.board .sidebar .organize button.danger:hover{background:#d14f4f10}
+.labelColor{padding-block:6px;border-block:1px solid var(--panel-line);margin:2px 3px}
+.board .sidebar .paperOptions .swatches{display:flex;padding:0;gap:0}
+.board .sidebar .paperOptions .swatches button{min-width:0;height:32px;flex:1;width:auto;min-height:32px;outline:none;background:none;padding:0;border-radius:7px}
+.board .sidebar .paperOptions .swatches span{height:21px;width:21px;display:grid;place-items:center;border-radius:50%;box-shadow:inset 0 0 0 1px #7772}
+.board .sidebar .paperOptions .swatches svg{height:13px;width:13px;stroke-width:2.5}
+.board .sidebar .paperOptions .swatches button:is(:focus-visible,:hover,[aria-pressed=true]) span{outline:1.5px solid var(--muted);outline-offset:2px}
+.spectrum{background:conic-gradient(#c64d6b,#e7ac58,#69af8a,#408dd8,#9460cc,#c64d6b)}
+.board .sidebar .paperOptions .labelColor form{display:flex;align-items:center;border-radius:7px;background:var(--soft);gap:6px;padding:2px 4px;margin:6px 2px 1px}
+.board .sidebar .paperOptions .labelColor input[type=color]{width:30px;height:28px;cursor:pointer}
+.board .sidebar .paperOptions .labelColor input:not([type=color]){font:13px monospace}
+.board .sidebar .paperOptions .labelColor form button{color:var(--accent-ink);padding:0 5px}
+.inkPicker{display:flex;align-items:center;justify-content:space-between;width:100%;padding:0 7px;font-size:12px;color:var(--muted)}
+@media(max-width:819px){.board .sidebar .paperOptions .organize>button,.board .sidebar .paperOptions .swatches button{min-height:40px}}

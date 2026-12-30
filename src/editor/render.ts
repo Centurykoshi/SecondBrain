@@ -3,17 +3,30 @@ import { isInk, isText, px, type Shape, type Rect } from "./model";
 import { vertices } from "./geometry";
 import { photo } from "../features/photo";
 type C = CanvasRenderingContext2D;
-export function texture(c: C, r: Rect, kind: string, z: number) {
+export function texture(c: C, r: Rect, kind: string, z: number, style?: {ink:string;spacing:number;size:number}) {
   if (!["Dots", "Squares", "Notebook"].includes(kind)) return;
   const step =
-    (kind === "Notebook" ? 32 : 20) *
+    (style?.spacing ?? (kind === "Notebook" ? 32 : 20)) *
     Math.max(1, Math.pow(2, Math.ceil(Math.log2(10 / z))));
   const a = Math.floor(r.x / step) * step,
     b = Math.floor(r.y / step) * step;
   c.save();
-  c.strokeStyle = kind === "Notebook" ? "#4996db50" : "#8290a33a";
-  c.fillStyle = "#8794a680";
+  c.strokeStyle = style?.ink ?? (kind === "Notebook" ? "#4996db50" : "#8290a33a");
+  c.fillStyle = style?.ink ?? "#8794a680";
   c.lineWidth = 1 / z;
+  if (kind==="Dots" && style) {
+    const radius=style.size/(2*z);
+    for(let x=a;x<r.x+r.w;x+=step){
+      c.beginPath();
+      for(let y=b;y<r.y+r.h;y+=step){
+        c.moveTo(x+radius,y);
+        c.arc(x,y,radius,0,Math.PI*2);
+      }
+      c.fill();
+    }
+    c.restore();
+    return;
+  }
   c.beginPath();
   for (let x = a; x < r.x + r.w; x += step) {
     if (kind === "Dots") {

@@ -1,7 +1,18 @@
 import { useState, useLayoutEffect, useRef, useEffect } from "react";
-import { Folder, FileText, Trash2, RotateCcw, X } from "lucide-react";
+import {
+  Folder,
+  FileText,
+  Trash2,
+  RotateCcw,
+  X,
+  Search,
+  Clock3,
+  Layers,
+  Check,
+} from "lucide-react";
 import type { Editor } from "../editor/Editor";
 import { retention, type BinEntry, type BinTarget } from "../storage/bin";
+import { chrome } from "../editor/appearance";
 import s from "./RecycleBin.module.css";
 
 export function RecycleBin({
@@ -21,6 +32,9 @@ export function RecycleBin({
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
   const [selection, setSelection] = useState(target);
+  const [filter, setFilter] = useState("all"),
+    [query, setQuery] = useState(""),
+    [restored, setRestored] = useState("");
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 30000);
@@ -79,7 +93,7 @@ export function RecycleBin({
         const next = await repo.restoreBin(entry.key);
         setItems(next);
         changed();
-        e.message("Restored " + entry.name);
+        setRestored(entry.name);
       } else if (selection) {
         const active = selection.ids.includes(e.board.id);
         if (active && e.linkedFile) await e.linkedFile.flush();
@@ -106,12 +120,33 @@ export function RecycleBin({
       setBusy(false);
     }
   }
+  const active = items.filter((it) => it.deleted + retention > now);
+  const matches = active
+    .filter(
+      (it) =>
+        (filter === "all" || it.kind === filter) &&
+        it.name.toLowerCase().includes(query.toLowerCase().trim()),
+    )
+    .sort((a, b) => b.deleted - a.deleted);
+  const date = (ms: number) =>
+    new Date(ms).toLocaleDateString(undefined, {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+    });
+  const feedback = (
+    <>
+      {error && <p role="alert">{error}</p>}
+      {!ready && !error && <p role="status">Checking papers…</p>}
+    </>
+  );
   return (
     <dialog
-      className={s.bin}
       ref={ref}
-      aria-label={selection ? "Move to Bin" : "Bin"}
       data-dark={e.state.dark}
+      className={s.bin + " " + (selection ? s.confirm : s.page)}
+      style={chrome(e.prefs, e.state.dark) as React.CSSProperties}
+      aria-label={selection ? "Move to Bin" : "Bin"}
       onPointerDown={(ev) => ev.stopPropagation()}
       onKeyDown={(ev) => ev.stopPropagation()}
       onCancel={(ev) => {
@@ -119,98 +154,186 @@ export function RecycleBin({
         if (!busy) close();
       }}
     >
-      <header>
-        <Trash2 size={19} />
-        <strong>{selection ? "Move to Bin?" : "Bin"}</strong>
-        <button disabled={busy} aria-label="Close bin" onClick={close}>
-          <X size={18} />
-        </button>
-      </header>
-      {selection && (
-        <div className={s.selection}>
-          <strong>{selection.name}</strong>
-          {selection.kind === "folder" && ready && (
-            <p>
-              {selection.ids.length}{" "}
-              {selection.ids.length === 1 ? "document" : "documents"} will move
-              with this folder.
-            </p>
-          )}
-        </div>
-      )}
-      <p>
-        You can restore items for 30 days before they’re automatically deleted.
-      </p>
-      {error && <p role="alert">{error}</p>}
-      {!ready && !error && <p role="status">Checking papers…</p>}
       {selection ? (
-        <footer>
-          <button disabled={busy} onClick={close}>
-            Cancel
-          </button>
-          <button
-            className={s.remove}
-            disabled={busy || !ready}
-            onClick={() => void update()}
-          >
-            {busy ? "Moving…" : "Move to Bin"}
-          </button>
-        </footer>
+        <>
+          <h2>
+            Move {selection.kind === "folder" ? "folder" : "paper"} to Bin?
+          </h2>
+          <p>
+            <strong>{selection.name}</strong>
+            {selection.kind === "folder" && ready && selection.ids.length > 0
+              ? " and " +
+                selection.ids.length +
+                " " +
+                (selection.ids.length === 1 ? "paper" : "papers")
+              : ""}{" "}
+            can be restored for 30 days.
+          </p>
+          {feedback}
+          <footer>
+            <button disabled={busy} onClick={close}>
+              Cancel
+            </button>
+            <button
+              className={s.remove}
+              disabled={busy || !ready}
+              onClick={() => void update()}
+            >
+              <Trash2 />
+              {busy ? "Moving…" : "Move to Bin"}
+            </button>
+          </footer>
+        </>
       ) : (
-        ready &&
-        (["folder", "document"] as const).map((kind) => {
-          const group = items.filter(
-            (item) => item.kind === kind && item.deleted + retention > now,
-          );
-          return (
-            <section key={kind}>
-              <h3>
-                {kind === "folder" ? <Folder size={16} /> : <FileText size={16} />}
-                {kind === "folder" ? "Folders" : "Documents"}
-                <span>{group.length}</span>
-              </h3>
-              {!group.length && (
-                <p>No deleted {kind === "folder" ? "folders" : "documents"}</p>
-              )}
-              {group.map((item) => {
-                const expiry = new Date(item.deleted + retention);
-                return (
-                  <div className={s.item} key={item.key}>
-                    {kind === "folder" ? (
-                      <Folder size={18} color={item.tint} />
-                    ) : (
-                      <FileText size={18} />
-                    )}
-                    <div>
-                      <strong>{item.name}</strong>
-                      <small title={"Deletes " + expiry.toLocaleString()}>
-                        {kind === "folder"
-                          ? item.ids.length + " inside · "
-                          : ""}
-                        {Math.ceil((item.deleted + retention - now) / 86400000) === 1
-                          ? "Less than a day left"
-                          : Math.ceil((item.deleted + retention - now) / 86400000) + " days left"}{" · "}
-                        {expiry.toLocaleDateString(undefined, {
-                          day: "numeric",
-                          month: "short",
-                          year: "numeric",
-                        })}
-                      </small>
-                    </div>
-                    <button
-                      disabled={busy}
-                      aria-label={"Restore " + item.name}
-                      onClick={() => void update(item)}
-                    >
-                      <RotateCcw size={14} />
-                      Restore
-                    </button>
+        <>
+          <header>
+            <Trash2 /> Bin
+            <button disabled={busy} aria-label="Close bin" onClick={close}>
+              <X />
+            </button>
+          </header>
+          <div className={s.layout}>
+            <nav aria-label="Filter bin">
+              {(
+                [
+                  ["all", "All items", Layers],
+                  ["folder", "Folders", Folder],
+                  ["document", "Papers", FileText],
+                ] as const
+              ).map(([kind, label, Icon]) => (
+                <button
+                  key={kind}
+                  aria-label={label}
+                  aria-pressed={kind === filter}
+                  onClick={() => setFilter(kind)}
+                >
+                  <Icon />
+                  {label}
+                  <span>
+                    {kind === "all"
+                      ? active.length
+                      : active.filter((it) => it.kind === kind).length}
+                  </span>
+                </button>
+              ))}
+            </nav>
+            <section>
+              <div className={s.head}>
+                <h2>
+                  {filter === "all"
+                    ? "Deleted items"
+                    : filter === "folder"
+                      ? "Deleted folders"
+                      : "Deleted papers"}
+                </h2>
+                <label>
+                  <Search />
+                  <input
+                    type="search"
+                    placeholder="Search bin"
+                    aria-label="Search bin"
+                    value={query}
+                    onChange={(ev) => setQuery(ev.target.value)}
+                  />
+                </label>
+              </div>
+              <p>Items are permanently deleted after 30 days.</p>
+              {feedback}
+              {ready && matches.length > 0 && (
+                <>
+                  <div className={s.columns}>
+                    <span>Name</span>
+                    <span>Deleted</span>
+                    <span>Time left</span>
+                    <span />
                   </div>
-                );
-              })}
+                  {matches.map((it) => {
+                    const days = Math.ceil(
+                        (it.deleted + retention - now) / 86400000,
+                      ),
+                      folder = it.kind === "folder";
+                    return (
+                      <div key={it.key} className={s.item}>
+                        <div className={s.title}>
+                          {folder ? (
+                            <Folder
+                              style={{
+                                color: it.tint,
+                                fill: it.tint ? it.tint + "28" : undefined,
+                              }}
+                            />
+                          ) : (
+                            <FileText />
+                          )}
+                          <div>
+                            <strong title={it.name}>{it.name}</strong>
+                            {folder && (
+                              <small>
+                                {it.ids.length === 0
+                                  ? "Empty folder"
+                                  : it.ids.length +
+                                    " " +
+                                    (it.ids.length === 1 ? "paper" : "papers")}
+                              </small>
+                            )}
+                          </div>
+                        </div>
+                        <time dateTime={new Date(it.deleted).toISOString()}>
+                          {date(it.deleted)}
+                        </time>
+                        <span
+                          data-urgent={days <= 3}
+                          title={
+                            "Permanently deleted " +
+                            date(it.deleted + retention)
+                          }
+                        >
+                          <Clock3 />
+                          {days === 1 ? "Under 1 day" : days + " days"}
+                        </span>
+                        <button
+                          disabled={busy}
+                          aria-label={"Restore " + it.name}
+                          onClick={() => void update(it)}
+                        >
+                          <RotateCcw />
+                          Restore
+                        </button>
+                      </div>
+                    );
+                  })}
+                </>
+              )}
+              {ready && !matches.length && (
+                <div className={s.empty}>
+                  {query ? <Search /> : <Trash2 />}
+                  <h3>
+                    {query
+                      ? "No matches"
+                      : !active.length
+                        ? "The bin is empty"
+                        : "No deleted " +
+                          (filter === "folder" ? "folders" : "papers")}
+                  </h3>
+                  {query ? (
+                    <button onClick={() => setQuery("")}>Clear search</button>
+                  ) : (
+                    <span>Deleted items stay here for 30 days.</span>
+                  )}
+                </div>
+              )}
+              {restored && (
+                <div className={s.saved} role="status">
+                  <Check />
+                  Restored {restored}
+                  <button aria-label="Dismiss" onClick={() => setRestored("")}>
+                    <X />
+                  </button>
+                </div>
+              )}
             </section>
-          );
-        })
+          </div>
+        </>
       )}
     </dialog>
   );

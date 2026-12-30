@@ -1,3 +1,4 @@
+import {isDark} from "../editor/appearance";
 import { RecycleBin } from "./RecycleBin";
 import type { BinTarget } from "../storage/bin";
 import { AccountButton, switchWorkspace } from "./AccountPanel";
@@ -32,6 +33,24 @@ import { newBoard } from "../editor/model";
 import type { Editor } from "../editor/Editor";
 import s from "./Board.module.css";
 
+function LabelColor({value="",folder=false,on}:{value?:string;folder?:boolean;on:(value:string)=>void}){
+ const [custom,toggle]=useState(false);
+ const [color,setColor]=useState(value||"#498367");
+ const choices={Default:"",Red:"#c54d47",Amber:"#ad690b",Sage:"#498367",Blue:"#3676ca",Purple:"#8955c4"};
+ return <div className={s.labelColor}>
+   <div className={s.swatches} role="group" aria-label={(folder?"Folder":"Paper")+" color"}>
+    {Object.entries(choices).map(([name,c])=><button key={name} title={c?name:"Remove color"} aria-label={name+(folder?" folder":"")} aria-pressed={value===c} onClick={()=>{toggle(false);on(c)}}>
+      <span style={{background:c||"var(--soft)",color:c&&!isDark(c)?"#181818":c?"white":"var(--ink)"}}>{value===c?<Check/>:!c?<X/>:null}</span>
+    </button>)}
+    <button title="Custom color" aria-label="Custom color" aria-expanded={custom} onClick={()=>toggle(!custom)}><span className={s.spectrum}>{!(Object.values(choices) as string[]).includes(value)&&<Check/>}</span></button>
+   </div>
+   {custom&&<form onSubmit={ev=>{ev.preventDefault();if(/^#[a-f0-9]{6}$/i.test(color)){on(color);toggle(false)}}}>
+      <input type="color" name="tint" aria-label="Pick custom color" value={/^#[a-f0-9]{6}$/i.test(color)?color:"#498367"} onChange={ev=>setColor(ev.target.value)}/>
+      <input aria-label="Custom hex" pattern="#[0-9a-fA-F]{6}" value={color} onChange={ev=>setColor("#"+ev.target.value.replace(/^#/,"").slice(0,6))} onFocus={ev=>ev.target.select()}/>
+      <button type="submit" aria-label={folder?"Apply folder color":"Apply paper color"} title="Apply color"><Check/></button>
+    </form>}
+ </div>
+}
 type Props = { e: Editor };
 type Details = { project?: string; labelColor?: string; name?: string };
 type Row = Details & { name: string; id: string; updated: number };
@@ -191,8 +210,7 @@ export function WorkspaceSidebar({ e, deviceMode }: Props & {deviceMode?:boolean
   // surrounding items. Scroll/resize repositions or dismisses an offscreen row.
   useLayoutEffect(() => {
     const panel = paperOptions.current, rail = railNode;
-    const entry = rail && Array.from(rail.querySelectorAll<HTMLElement>("[data-paper-entry]:not([data-paper-options])"))
-      .find((node) => node.dataset.paperEntry === options);
+    const entry = rail && (palette?Array.from(rail.querySelectorAll<HTMLElement>("[data-folder-row]")).find(node=>node.dataset.folderRow===palette):paperEntry(options));
     const list = entry?.closest<HTMLElement>("[data-paper-list]");
     if (!panel || !entry || !list || !rail) return;
     const position = () => {
@@ -205,8 +223,8 @@ export function WorkspaceSidebar({ e, deviceMode }: Props & {deviceMode?:boolean
       const bounds = rail.getBoundingClientRect();
       const below = Math.max(0, bounds.bottom - row.bottom - 8);
       const above = Math.max(0, row.top - bounds.top - 8);
-      panel.style.left = `${row.left - bounds.left + rail.scrollLeft + 2}px`;
-      panel.style.width = `${Math.max(0, row.width - 4)}px`;
+      panel.style.left = "10px";
+      panel.style.width = "calc(100% - 20px)";
       panel.style.maxHeight = "none";
       const naturalHeight = panel.scrollHeight;
       const up = naturalHeight > below && above > below;
@@ -222,6 +240,7 @@ export function WorkspaceSidebar({ e, deviceMode }: Props & {deviceMode?:boolean
     const observer = new ResizeObserver(position);
     observer.observe(list);
     observer.observe(entry);
+    if(panel.firstElementChild)observer.observe(panel.firstElementChild);
     observer.observe(rail);
     list.addEventListener("scroll", position, { passive: true });
     rail.addEventListener("scroll", position, { passive: true });
@@ -232,7 +251,7 @@ export function WorkspaceSidebar({ e, deviceMode }: Props & {deviceMode?:boolean
       rail.removeEventListener("scroll", position);
       window.removeEventListener("resize", position);
     };
-  }, [options, railNode]);
+  }, [options, palette, railNode]);
   useEffect(() => {
     let live = true;
     const version = folderVersion.current, repo = e.repo;
@@ -654,7 +673,7 @@ export function WorkspaceSidebar({ e, deviceMode }: Props & {deviceMode?:boolean
                 clearTimeout(timer.current);
                 create("");
                 keyboardOptions.current = !open && ev.detail === 0;
-                show(open ? "" : b.id);
+                setPalette("");show(open ? "" : b.id);
               }}
             >
               <Ellipsis />
@@ -676,31 +695,6 @@ export function WorkspaceSidebar({ e, deviceMode }: Props & {deviceMode?:boolean
               <PencilLine />
               Rename
             </button>
-            <button disabled={busy} onClick={()=>{show(""); setBin({kind:"document",name:b.name,ids:[b.id]})}}>
-              <Trash2 /> Delete document
-            </button>
-            <div className={s.swatches} aria-label="Paper color">
-              {Object.entries({
-                Default: "",
-                Red: "#c54d47",
-                Amber: "#ad690b",
-                Green: "#218256",
-                Blue: "#3676ca",
-                Purple: "#8955c4",
-                Pink: "#c34684",
-              }).map(([label, c]) => (
-                <button
-                  key={label}
-                  title={label}
-                  aria-label={label}
-                  aria-pressed={(b.labelColor || "") === c}
-                  style={{ backgroundColor: c || "var(--muted)" }}
-                  onClick={() => void change(b, { labelColor: c || undefined })}
-                >
-                  {(b.labelColor || "") === c && <Check />}
-                </button>
-              ))}
-            </div>
             <label>
               Move to
               <select
@@ -722,6 +716,11 @@ export function WorkspaceSidebar({ e, deviceMode }: Props & {deviceMode?:boolean
                 <option value=":new:">New project…</option>
               </select>
             </label>
+            <LabelColor value={b.labelColor} on={color=>void change(b,{labelColor:color||undefined})}/>
+            <button className={s.danger} disabled={busy} onClick={()=>{show(""); setBin({kind:"document",name:b.name,ids:[b.id]})}}>
+              <Trash2 /> Move to Bin
+            </button>
+
             </div>
           </div>, railNode
         )}
@@ -1012,7 +1011,7 @@ export function WorkspaceSidebar({ e, deviceMode }: Props & {deviceMode?:boolean
                           onClick={() => { setRenaming(""); report(""); }}><X /></button>
                       </form>
                     ) : (
-                    <div className={s.fileLine}>
+                    <div className={s.fileLine} data-folder-row={f}>
                       <button
                         aria-expanded={expanded}
                         onDoubleClick={() => { if (!busy) setRenaming(f); }}
@@ -1032,15 +1031,11 @@ export function WorkspaceSidebar({ e, deviceMode }: Props & {deviceMode?:boolean
                         <span>{f}</span>
                         <small>{members.length}</small>
                       </button>
-                      <button aria-label={"Rename project " + f} title="Rename project" disabled={busy}
-                        onClick={() => { report(""); setPalette(""); setRenaming(f); }}>
-                        <PencilLine />
-                      </button>
                       <button
                         aria-label={"Folder options for " + f}
                         title="Folder options and color"
                         aria-expanded={palette === f}
-                        onClick={() => setPalette(palette === f ? "" : f)}
+                        onClick={(ev) => {show("");keyboardOptions.current=ev.detail===0;setPalette(palette === f ? "" : f)}}
                       >
                         <Ellipsis />
                       </button>
@@ -1053,64 +1048,18 @@ export function WorkspaceSidebar({ e, deviceMode }: Props & {deviceMode?:boolean
                       </button>
                     </div>
                     )}
-                    {palette === f && renaming !== f && (
+                    {palette === f && renaming !== f && railNode && createPortal(
+                      <div className={s.files+" "+s.paperOptions} ref={paperOptions} data-project="" role="group" aria-label={"Folder options for "+f}>
                       <div className={s.organize}>
-                        <div className={s.swatches}>
-                          {Object.entries({
-                            Ink: "",
-                            Terracotta: "#bb6047",
-                            Ochre: "#b47a23",
-                            Sage: "#498367",
-                            Lagoon: "#22798c",
-                            Iris: "#7762bd",
-                            Mulberry: "#ad5080",
-                          }).map(([label, c]) => (
-                            <button
-                              key={label}
-                              aria-label={label + " folder"}
-                              title={label}
-                              aria-pressed={(tint || "") === c}
-                              style={{ backgroundColor: c || "var(--muted)" }}
-                              onClick={() => void saveFolder(f, "tint", c)}
-                            >
-                              {(tint || "") === c && <Check />}
-                            </button>
-                          ))}
-                        </div>
-                        <form
-                          onSubmit={(ev) => {
-                            ev.preventDefault();
-                            void saveFolder(
-                              f,
-                              "tint",
-                              String(
-                                new FormData(ev.currentTarget).get("tint"),
-                              ),
-                            );
-                          }}
-                        >
-                          <label>
-                            Custom
-                            <input
-                              name="tint"
-                              type="color"
-                              defaultValue={tint || "#498367"}
-                            />
-                            <button
-                              type="submit"
-                              aria-label="Apply folder color"
-                            >
-                              <Check />
-                            </button>
-                          </label>
-                        </form>
-                        <button disabled={busy} onClick={()=>{
+                        <button disabled={busy} onClick={()=>{report("");setPalette("");setRenaming(f)}}><PencilLine/> Rename</button>
+                        <LabelColor value={tint} folder on={color=>void saveFolder(f,"tint",color)}/>
+                        <button className={s.danger} disabled={busy} onClick={()=>{
                           setPalette("");
                           setBin({kind:"folder",name:f,tint,ids:all.filter(b=>b.project===f).map(b=>b.id)});
                         }}>
-                          <Trash2 /> Delete folder
+                          <Trash2 /> Move to Bin
                         </button>
-                      </div>
+                      </div></div>,railNode
                     )}
                     {expanded && (
                       <div className={s.members}>

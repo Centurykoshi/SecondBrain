@@ -331,7 +331,7 @@ test("workspace changes files, keeps local drawings aligned, and hides extra con
   await btn(p, "Menu").click();
   const sidebar = p.getByLabel("Workspace sidebar", { exact: true });
   await expect(sidebar).toBeVisible();
-  await btn(p, "New file").click();
+  await btn(p, "New paper").click();
   await p.getByLabel("New board name").fill("Character Design");
   await p.getByLabel("New board name").press("Enter");
   await expect(btn(p, "Rename board")).toHaveText("Character Design");

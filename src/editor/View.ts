@@ -1,3 +1,4 @@
+import {baseColor,isDark,patternStyle} from "./appearance";
 import { tapeBounds } from "./clip";
 import { Document } from "./Document";
 import {
@@ -120,13 +121,7 @@ export class View extends Document {
     return this.state.tool === "story" ? this.story : this.selectedBox;
   }
   get bg() {
-    return this.prefs.paper === "Custom"
-      ? this.prefs.background
-      : this.prefs.paper === "White"
-        ? "#ffffff"
-        : this.prefs.paper === "Charcoal" || this.state.dark
-          ? "#202124"
-          : "#f8f3e9";
+    return baseColor(this.prefs,this.state.dark);
   }
   left = 0;
   xy = (event: MouseEvent) => ({
@@ -245,7 +240,7 @@ export class View extends Document {
       shadows: true,
       editing: this.state.edit?.id,
       motion: this.motion,
-      dark: this.bg === "#202124",
+      dark: isDark(this.bg),
       image: (s: Shape) =>
         this.cache.image(
           s.asset!,
@@ -270,7 +265,8 @@ export class View extends Document {
       c.fillStyle = this.bg;
       c.fillRect(0, 0, this.canvas.width, this.canvas.height);
       set(c);
-      texture(c, this.viewport, this.prefs.paper, z);
+      const grid=patternStyle(this.prefs,this.bg);
+      texture(c,this.viewport,grid.kind,z,grid);
       const l = this.layer,
         margin = 96;
       const reusable =
