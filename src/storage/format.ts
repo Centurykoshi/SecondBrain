@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { boardSchema } from "../editor/model";
+import { boardSchema, boardAssetIds } from "../editor/model";
 export const digest = z.string().regex(/^[a-f0-9]{64}$/);
 const parts = z.array(digest).min(1).max(32);
 export const media = z.object({
@@ -17,9 +17,7 @@ export const documentSchema = z
     const ids = new Set(assets.map((a) => a.id));
     return (
       ids.size === assets.length &&
-      board.pages.every((page) =>
-        page.shapes.every((s) => !s.asset || ids.has(s.asset)),
-      )
+      [...boardAssetIds(board)].every((id) => ids.has(id))
     );
   });
 export const allParts = (assets: Media[]) =>

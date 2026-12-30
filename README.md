@@ -8,6 +8,12 @@ Click the sidebar icon or the three dots beside the page title. Search recent bo
 
 The default photo clip is **Wood binder**, with a wood-grain jaw and polished wire handles centered on the top edge. Change **Clip**, **Place** or **Clip size** on a selected image. **Horizontal wood** keeps the long wooden bar available. Existing images retain their own clip. Boards using the old standard centered bar switch to the new preset for future imports only. S, M, L and XL remain available in drawing mode.
 
+## Paper Trail
+
+Open **Sidebar → Paper Trail** to keep thoughts, web links and local image references beside the current board. Use **Capture reference** to add a title, optional personal context and an optional HTTP/HTTPS source (required for link captures). Choose **+** or drag a reference onto the canvas when ready. It becomes a normal existing sticky note/image shape with reference details. Select it and reopen Paper Trail to recover the original source. Removing a captured item does not remove its already placed canvas objects; undo/redo and deletion use the normal editor history.
+
+Trail contents are board-local, included in editable backups and in the existing optional account sync. Images reuse the existing local image processing; identical captures in one board reuse media where stored bytes match, and placing an image does not encode or upload an additional copy. Web addresses are stored as text and open only on an explicit source-link click; no automatic web requests or previews are made. Existing boards/backups without a trail remain valid. A board newly saved with Paper Trail metadata requires a current build; an older standalone version with strict validation cannot interpret the new optional fields.
+
 ## Customize shortcuts
 
 Press **?** or open **Sidebar → Keyboard shortcuts**. Search for an action, select its row and press the new key combination. On a touch screen, tap any modifiers and use **Choose key**. Confirm **Reassign** to move a shortcut away from another action. Use **Clear** to remove a binding, the reset icon for one action, or **Reset all** to restore the defaults. Shortcuts are stored in this browser across boards, separately from board backups. Clipboard commands, arrow nudges, finishing text and Escape remain fixed. Your browser or operating system may intercept certain key combinations.

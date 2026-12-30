@@ -1,0 +1,243 @@
+import { test, expect, type Page } from "@playwright/test";
+import type { Editor } from "../../src/editor/Editor";
+declare global {
+  interface Window {
+    paperboard: Editor;
+  }
+}
+const photo = "tests/fixtures/flower.jpg";
+const button = (p: Page, name: string | RegExp) =>
+  p.getByRole("button", { name, exact: typeof name === "string" });
+async function ready(p: Page) {
+  await p.goto("/?profile");
+  await p.waitForFunction(() => window.paperboard?.ready);
+}
+async function openTrail(p: Page) {
+  const sidebar = p.getByLabel("Workspace sidebar");
+  if (!(await sidebar.isVisible())) await button(p, "Toggle sidebar").click();
+  await sidebar.getByRole("button", { name: /^Paper Trail/ }).click();
+  await expect(p.getByLabel("Paper Trail", { exact: true })).toBeVisible();
+}
+async function capture(
+  p: Page,
+  kind: "note" | "link" | "image",
+  title: string,
+  note: string,
+  source = "",
+  file = photo,
+) {
+  const trail = p.getByLabel("Paper Trail", { exact: true });
+  await button(p, "Capture reference").click();
+  await trail.getByLabel("Reference type").selectOption(kind);
+  await trail.getByLabel("Title", { exact: true }).fill(title);
+  await trail.getByLabel("Your note", { exact: true }).fill(note);
+  if (source) await trail.getByLabel(/^Source/).fill(source);
+  if (kind === "image")
+    await trail.getByLabel("Image", { exact: true }).setInputFiles(file);
+  await button(p, "Save to trail").click();
+  await expect(
+    trail.getByRole("heading", { name: title, exact: true }),
+  ).toBeVisible();
+}
+test("capture, deduplicate, place, undo, drag, reload and restore with no external requests", async ({
+  page: p,
+  browser,
+}) => {
+  const requests: string[] = [];
+  const errors: string[] = [];
+  p.on("request", (r) => {
+    if (
+      !r.url().startsWith("http://127.0.0.1:") &&
+      !r.url().startsWith("blob:")
+    )
+      requests.push(r.url());
+  });
+  p.on("pageerror", (e) => errors.push(e.message));
+  await ready(p);
+  await p.mouse.move(170, 160);
+  await p.keyboard.press("d");
+  await p.mouse.down();
+  await p.mouse.move(270, 210, { steps: 6 });
+  await p.mouse.up();
+  expect(await p.evaluate(() => window.paperboard.shapes.length)).toBe(1);
+  await openTrail(p);
+  await capture(p, "note", "Quiet horizon", "Keep the negative space.");
+  await capture(
+    p,
+    "link",
+    "Tide reference",
+    "Remember the rise and fall.",
+    "https://example.com/ocean",
+  );
+  await capture(
+    p,
+    "image",
+    "First reference",
+    "Look at contrast.",
+    "https://example.com/flower",
+  );
+  await capture(p, "image", "Same reference again", "Study the outline.");
+  const assets = await p.evaluate(() =>
+    window.paperboard.trail
+      .filter((r) => r.kind === "image")
+      .map((r) => r.asset),
+  );
+  expect(assets[0]).toBe(assets[1]);
+  expect(
+    await p.evaluate(async () =>
+      (await window.paperboard.repo.db).getAll("assets").then((a) => a.length),
+    ),
+  ).toBe(1);
+  await p.screenshot({ path: "evidence/paper-trail-inbox.png" });
+  await button(p, "Place First reference on paper").click();
+  await expect
+    .poll(() =>
+      p.evaluate(
+        () => window.paperboard.shapes.filter((s) => s.reference).length,
+      ),
+    )
+    .toBe(1);
+  const ref = await p.evaluate(() =>
+    window.paperboard.shapes.find((s) => s.reference)!,
+  );
+  expect(ref.asset).toBe(assets[0]);
+  expect(ref.reference?.source).toBe("https://example.com/flower");
+  await expect(p.getByLabel("Selected reference details")).toBeVisible();
+  await p.screenshot({ path: "evidence/paper-trail-placed.png" });
+  // Undo removes the placement, not the saved capture. Redo shares the same asset.
+  await button(p, "Undo").click();
+  await expect(button(p, "Place First reference on paper")).toBeVisible();
+  await button(p, "Redo").click();
+  await expect(button(p, "Place First reference on paper")).toBeHidden();
+  // Move one link using the real HTML5 drag/drop event, not an import.
+  const link = p.getByRole("article", { name: "Tide reference" });
+  await link.dragTo(p.getByLabel("Infinite canvas"), {
+    targetPosition: { x: 360, y: 430 },
+  });
+  await expect
+    .poll(() =>
+      p.evaluate(
+        () => window.paperboard.shapes.filter((s) => s.reference).length,
+      ),
+    )
+    .toBe(2);
+  expect(
+    await p.evaluate(() =>
+      window.paperboard.shapes.some((s) =>
+        s.text?.includes("https://example.com/ocean"),
+      ),
+    ),
+  ).toBe(true);
+  await p.evaluate(() => window.paperboard.flush());
+  await p.reload();
+  await p.waitForFunction(() => window.paperboard?.ready);
+  await openTrail(p);
+  expect(await p.evaluate(() => window.paperboard.trail.length)).toBe(4);
+  expect(await p.evaluate(() => window.paperboard.shapes.length)).toBe(3);
+  await button(p, "Close Paper Trail").click();
+  await button(p, "Share").click();
+  const download = p.waitForEvent("download");
+  await button(p, "Editable backup").click();
+  const file = await (await download).path();
+  const fresh = await browser.newPage();
+  await ready(fresh);
+  await fresh.locator("input[accept*=paperboard]").setInputFiles(file!);
+  await fresh.waitForFunction(() =>
+    window.paperboard.board.name.includes("restored"),
+  );
+  const restored = await fresh.evaluate(() => ({
+    shape: window.paperboard.shapes.find(
+      (s) => s.reference?.title === "First reference",
+    )?.asset,
+    items: window.paperboard.trail
+      .filter((r) => r.kind === "image")
+      .map((r) => r.asset),
+    placed: window.paperboard.trail.filter((r) =>
+      window.paperboard.trailPlaced(r.id),
+    ).length,
+    number: window.paperboard.shapes.length,
+  }));
+  expect(restored.shape).toBe(restored.items[0]);
+  expect(restored.items[0]).toBe(restored.items[1]);
+  expect(restored.items[0]).not.toBe(assets[0]);
+  expect(restored.placed).toBe(2);
+  expect(restored.number).toBe(3);
+  expect(requests).toEqual([]);
+  expect(errors).toEqual([]);
+  await fresh.close();
+});
+test("reject unsafe links/invalid file and maintain mobile/dark controls", async ({
+  page: p,
+}) => {
+  await p.setViewportSize({ width: 390, height: 844 });
+  await ready(p);
+  await openTrail(p);
+  await button(p, "Capture reference").click();
+  const trail = p.getByLabel("Paper Trail", { exact: true });
+  await trail.getByLabel("Reference type").selectOption("link");
+  await trail.getByLabel("Title", { exact: true }).fill("Unsafe");
+  await trail.getByLabel(/^Source/).fill("https://user:password@example.com");
+  await button(p, "Save to trail").click();
+  await expect(trail.getByRole("alert")).toContainText("without credentials");
+  await button(p, "Cancel").click();
+  expect(await p.evaluate(() => window.paperboard.trail.length)).toBe(0);
+  await button(p, "Capture reference").click();
+  await trail.getByLabel("Reference type").selectOption("image");
+  await trail.getByLabel("Title", { exact: true }).fill("Broken image");
+  await trail.getByLabel("Image", { exact: true }).setInputFiles({
+    name: "bad.png",
+    mimeType: "image/png",
+    buffer: Buffer.from("bad"),
+  });
+  await button(p, "Save to trail").click();
+  await expect(trail.getByRole("alert")).toContainText("valid JPEG");
+  await button(p, "Cancel").click();
+  await capture(p, "note", "Phone note", "Readable on a narrow screen.");
+  const box = await trail.boundingBox();
+  expect(box!.width).toBeLessThanOrEqual(390);
+  await p.screenshot({ path: "evidence/paper-trail-mobile.png" });
+  await p.evaluate(() => window.paperboard.pref({ theme: "Dark" }));
+  await p.screenshot({ path: "evidence/paper-trail-mobile-dark.png" });
+  await button(p, "Place Phone note on paper").click();
+  await expect(trail).toBeHidden();
+  const placed = await p.evaluate(() => {
+    const e = window.paperboard,
+      note = e.shapes.find((s) => s.reference?.title === "Phone note");
+    return (
+      !!note &&
+      Math.abs((note.x + note.w / 2) * e.cam.zoom + e.cam.x - e.w / 2) < 2 &&
+      Math.abs((note.y + note.h / 2) * e.cam.zoom + e.cam.y - e.h / 2) < 2 &&
+      e.ids.has(note.id)
+    );
+  });
+  expect(placed).toBe(true);
+  expect(
+    await p
+      .getByRole("navigation")
+      .getByRole("button", { name: "draw", exact: true })
+      .isVisible(),
+  ).toBe(true);
+});
+
+test("Paper Trail is an editable unbound shortcut that survives reload", async ({
+  page: p,
+}) => {
+  await ready(p);
+  await button(p, "Menu").click();
+  await button(p, "Keyboard shortcuts").click();
+  const edit = button(p, "Change Paper Trail shortcut");
+  await p.getByRole("searchbox").fill("Paper Trail");
+  await expect(edit).toContainText("Set key");
+  await edit.click();
+  await p.keyboard.press("Alt+t");
+  await expect(edit).toContainText("Alt + T");
+  await button(p, "Close shortcuts").click();
+  await p.getByLabel("Infinite canvas").focus();
+  await p.keyboard.press("Alt+t");
+  await expect(p.getByLabel("Paper Trail", { exact: true })).toBeVisible();
+  await p.reload();
+  await p.waitForFunction(() => window.paperboard?.ready);
+  await p.getByLabel("Infinite canvas").focus();
+  await p.keyboard.press("Alt+t");
+  await expect(p.getByLabel("Paper Trail", { exact: true })).toBeVisible();
+});

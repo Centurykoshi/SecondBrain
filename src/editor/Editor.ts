@@ -328,6 +328,15 @@ export class Editor extends View {
       "drop",
       (ev) => {
         ev.preventDefault();
+        const trailId = ev.dataTransfer?.getData(
+          "application/x-secondbrain-trail",
+        );
+        if (trailId) {
+          void this.placeTrail(trailId, this.xy(ev)).catch(() =>
+            this.message("Could not place this reference. Try again."),
+          );
+          return;
+        }
         void this.importFiles(
           Array.from(ev.dataTransfer?.files || []),
           this.xy(ev),
@@ -495,6 +504,13 @@ export class Editor extends View {
         break;
       case "searchAll":
         if (this.ready) this.menu("searchAll");
+        break;
+      case "paperTrail":
+        if (this.ready) {
+          if (this.state.sidebar && matchMedia("(max-width: 819px)").matches)
+            this.toggleSidebar(false);
+          this.menu("paperTrail");
+        }
         break;
       case "help":
       case "more":

@@ -141,6 +141,59 @@ export const natural: Photo = {
   blur: 0,
   crop: { x: 0, y: 0, w: 1, h: 1 },
 };
+/** User-entered references are plain metadata, never fetched or embedded. */
+export function normalizeReferenceUrl(value: string): string | undefined {
+  if (/[\u0000-\u001f\u007f]/.test(value)) return;
+  const input = value.trim();
+  if (!input || input.length > 2048 || /[\u0000-\u0020\u007f]/.test(input))
+    return;
+  try {
+    const url = new URL(input);
+    if (
+      !["http:", "https:"].includes(url.protocol) ||
+      !url.hostname ||
+      url.username ||
+      url.password ||
+      url.href.length > 2048
+    )
+      return;
+    return url.href;
+  } catch {
+    return;
+  }
+}
+export const referenceSchema = z
+  .object({
+    id,
+    title: z.string().trim().min(1).max(120),
+    note: z.string().max(4000),
+    source: z
+      .string()
+      .max(2048)
+      .refine((url) => normalizeReferenceUrl(url) === url)
+      .optional(),
+    created: z.number().int().min(0).max(8640000000000000),
+  })
+  .strict();
+export type Reference = z.infer<typeof referenceSchema>;
+export const trailItemSchema = referenceSchema
+  .extend({
+    kind: z.enum(["note", "link", "image"]),
+    asset: id.optional(),
+  })
+  .strict()
+  .refine(
+    (r) =>
+      (r.kind === "image" ? !!r.asset : !r.asset) &&
+      (r.kind !== "link" || !!r.source),
+  );
+export type TrailItem = z.infer<typeof trailItemSchema>;
+export type TrailInput = {
+  kind: TrailItem["kind"];
+  title: string;
+  note: string;
+  source?: string;
+};
 export const shapeSchema = rect
   .extend({
     ...style.shape,
@@ -154,6 +207,7 @@ export const shapeSchema = rect
     locked: flag,
     group: id.optional(),
     asset: id.optional(),
+    reference: referenceSchema.optional(),
     photo: photo.optional(),
     text: z.string().max(200000).optional(),
     points: z
@@ -189,12 +243,26 @@ export const boardSchema = z
     name: z.string().max(150),
     project: z.string().trim().min(1).max(80).optional(),
     labelColor: color.optional(),
+    paperTrail: z
+      .array(trailItemSchema)
+      .max(500)
+      .refine((items) => new Set(items.map((r) => r.id)).size === items.length)
+      .optional(),
     pages: z.array(pageSchema).min(1).max(500),
   })
   .strict()
   .refine((b) => b.pages.some((p) => !p.deleted));
 export type Page = z.infer<typeof pageSchema>;
 export type Board = z.infer<typeof boardSchema>;
+/** All referenced media, including captures not yet placed on a page. */
+export function boardAssetIds(board: Board): Set<string> {
+  return new Set([
+    ...board.pages.flatMap((p) =>
+      p.shapes.flatMap((s) => (s.asset ? [s.asset] : [])),
+    ),
+    ...(board.paperTrail ?? []).flatMap((r) => (r.asset ? [r.asset] : [])),
+  ]);
+}
 export type Camera = { version: 1; x: number; y: number; zoom: number };
 export type Asset = {
   version: 1;

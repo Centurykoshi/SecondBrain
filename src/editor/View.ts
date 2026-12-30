@@ -5,6 +5,13 @@ import {
   type Pt,
   type Rect,
   type Shape,
+  type Asset,
+  type TrailInput,
+  type Board,
+  normalizeReferenceUrl,
+  referenceSchema,
+  trailItemSchema,
+  uid,
   middle,
   shape,
 } from "./model";
@@ -29,6 +36,29 @@ import {
   renderExport,
   type Options,
 } from "../features/export";
+// Compare actual bytes in bounded chunks rather than creating second decoded copies.
+async function sameBlob(a?: Blob, b?: Blob) {
+  if (!a || !b) return a === b;
+  if (a.size !== b.size || a.type !== b.type) return false;
+  const step = 1024 * 1024;
+  for (let i = 0; i < a.size; i += step) {
+    const [left, right] = await Promise.all([
+      a.slice(i, i + step).arrayBuffer(),
+      b.slice(i, i + step).arrayBuffer(),
+    ]).then((buffers) => buffers.map((buf) => new Uint8Array(buf)));
+    if (left.some((value, index) => value !== right[index])) return false;
+  }
+  return true;
+}
+async function sameAsset(a: Asset, b: Asset) {
+  return (
+    a.w === b.w &&
+    a.h === b.h &&
+    (await sameBlob(a.file, b.file)) &&
+    (await sameBlob(a.thumb, b.thumb)) &&
+    (await sameBlob(a.original, b.original))
+  );
+}
 export const handles = (r: Rect) => [
   { x: r.x, y: r.y },
   { x: r.x + r.w, y: r.y },
@@ -458,6 +488,188 @@ export class View extends Document {
       }
       for (const id of created) await this.repo.remove(id).catch(() => {});
     }
+  }
+  get trail() {
+    return this.board.paperTrail ?? [];
+  }
+  /** Cached by immutable board snapshot: no repeated full-board scans per tray row. */
+  private trailPresence?: { board: Board; ids: Set<string> };
+  trailPlaced(id: string) {
+    if (this.trailPresence?.board !== this.board) {
+      const ids = new Set<string>();
+      for (const page of this.board.pages)
+        if (!page.deleted)
+          for (const item of page.shapes)
+            if (item.reference) ids.add(item.reference.id);
+      this.trailPresence = { board: this.board, ids };
+    }
+    return this.trailPresence.ids.has(id);
+  }
+  async captureTrail(
+    input: TrailInput,
+    file?: File,
+    signal = new AbortController().signal,
+  ) {
+    if (!this.ready || this.failed || this.repo.volatile)
+      throw Error("Storage is unavailable. Save a backup before capturing.");
+    if (this.trail.length >= 500)
+      throw Error("This paper's tray is full (500 references).");
+    const title = input.title.trim(),
+      note = input.note.trim();
+    if (!title || title.length > 120 || note.length > 4000)
+      throw Error(
+        "Enter a title up to 120 characters and a note up to 4,000 characters.",
+      );
+    const source = input.source?.trim()
+      ? normalizeReferenceUrl(input.source)
+      : undefined;
+    if (
+      (input.source?.trim() && !source) ||
+      (input.source && /[\u0000-\u001f\u007f]/.test(input.source))
+    )
+      throw Error("Enter a valid http or https address without credentials.");
+    if (input.kind === "link" && !source)
+      throw Error("Enter the web address for this link.");
+    const ref = referenceSchema.parse({
+      id: uid(),
+      title,
+      note,
+      source,
+      created: Date.now(),
+    });
+    const boardId = this.board.id,
+      repo = this.repo;
+    const current = () =>
+      !signal.aborted && this.board.id === boardId && this.repo === repo;
+    let asset: string | undefined, created: string | undefined;
+    try {
+      if (input.kind === "image") {
+        if (!file) throw Error("Choose a JPEG, PNG or WebP image.");
+        const a = await prepare(
+          file,
+          this.prefs.quality,
+          this.prefs.original,
+          signal,
+        );
+        if (!current()) throw Error("Capture canceled.");
+        // Repeated captures with identical stored bytes reuse one asset for this tray.
+        for (const key of new Set(
+          this.trail.flatMap((r) => (r.asset ? [r.asset] : [])),
+        )) {
+          const old = await repo.get(key);
+          if (old && (await sameAsset(old, a))) {
+            asset = key;
+            break;
+          }
+          if (!current()) throw Error("Capture canceled.");
+        }
+        if (!asset) {
+          await repo.save(a);
+          created = asset = a.id;
+        }
+      }
+      if (!current()) throw Error("Capture canceled.");
+      if (this.trail.length >= 500)
+        throw Error("This paper's tray is full (500 references).");
+      const item = trailItemSchema.parse({ ...ref, kind: input.kind, asset });
+      this.commitTrail([item, ...this.trail]);
+      created = undefined;
+    } finally {
+      if (created) await repo.remove(created).catch(() => {});
+    }
+  }
+  removeTrail(id: string) {
+    if (this.trail.some((r) => r.id === id))
+      this.commitTrail(this.trail.filter((r) => r.id !== id));
+  }
+  async placeTrail(id: string, point?: Pt) {
+    const item = this.trail.find((r) => r.id === id);
+    if (
+      !item ||
+      this.trailPlaced(id) ||
+      !this.ready ||
+      this.failed ||
+      this.repo.volatile
+    )
+      return false;
+    const boardId = this.board.id,
+      pageId = this.pid,
+      repo = this.repo;
+    const z = this.cam.zoom;
+    const p = world(
+      this.cam,
+      point ?? {
+        x: Math.max(100, (this.w - Math.min(310, this.w / 2)) / 2),
+        y: this.h / 2,
+      },
+    );
+    const reference = referenceSchema.parse({
+      id: item.id,
+      title: item.title,
+      note: item.note,
+      source: item.source,
+      created: item.created,
+    });
+    let row: Shape;
+    if (item.kind === "image") {
+      const a = await repo.get(item.asset!);
+      if (!a) {
+        this.message("Reference image is missing. Restore a backup.");
+        return false;
+      }
+      const factor =
+        Math.min(
+          1,
+          Math.min(380, this.w * 0.43) / a.w,
+          Math.min(320, this.h * 0.48) / a.h,
+        ) / z;
+      const w = a.w * factor,
+        h = a.h * factor;
+      row = shape(
+        "image",
+        { x: p.x - w / 2, y: p.y - h / 2, w, h },
+        { ...this.prefs.style, opacity: 1 },
+      );
+      row.asset = a.id;
+      row.photo = {
+        ...this.prefs.photo,
+        clip: this.prefs.auto ? this.prefs.photo.clip : "None",
+      };
+      row.rotation = (this.prefs.angle * Math.PI) / 180;
+    } else {
+      // A normal editable sticky note, not a new special canvas renderer.
+      const w = Math.min(270, Math.max(140, this.w * 0.52)) / z;
+      const h = Math.min(225, Math.max(140, this.h * 0.42)) / z;
+      row = shape(
+        "note",
+        { x: p.x - w / 2, y: p.y - h / 2, w, h },
+        {
+          ...this.prefs.style,
+          color: "#27251f",
+          paper: "#fff4c5",
+          opacity: 1,
+          fontSize: Math.min(500, Math.max(6, 19 / z)),
+          align: "left",
+          fit: true,
+        },
+      );
+      row.text = [item.title, item.note, item.source]
+        .filter(Boolean)
+        .join("\n\n");
+    }
+    if (
+      this.board.id !== boardId ||
+      this.pid !== pageId ||
+      this.repo !== repo ||
+      !this.trail.some((r) => r.id === id) ||
+      this.trailPlaced(id)
+    )
+      return false;
+    row.reference = reference;
+    this.ui.setState({ tool: "select", showStyles: false });
+    this.commitTrail(this.trail, [row]);
+    this.message("Reference added to this paper.");
+    return true;
   }
   async backup() {
     try {

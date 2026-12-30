@@ -1,5 +1,11 @@
 import { Local } from "./local";
-import { type Asset, type Board, type Session, uid } from "../editor/model";
+import {
+  type Asset,
+  type Board,
+  type Session,
+  boardAssetIds,
+  uid,
+} from "../editor/model";
 import { documentSchema, type Media } from "./format";
 import { detect } from "../features/media";
 
@@ -119,11 +125,7 @@ export class Cloud extends Local {
     await (await this.db).put("prefs", m, "media:" + m.id);
   }
   private async push(board: Board, revision: number) {
-    const ids = new Set(
-      board.pages.flatMap((p) =>
-        p.shapes.flatMap((s) => (s.asset ? [s.asset] : [])),
-      ),
-    );
+    const ids = boardAssetIds(board);
     const assets: Media[] = [];
     for (const id of ids) assets.push(await this.media(id));
     const json = new Blob([JSON.stringify({ board, assets })]);
@@ -276,11 +278,7 @@ export class Cloud extends Local {
         try {
           const b = await guest.getBoard(copy.board);
           if (!b) throw Error("Board not found");
-          for (const id of new Set(
-            b.pages.flatMap((p) =>
-              p.shapes.flatMap((s) => (s.asset ? [s.asset] : [])),
-            ),
-          )) {
+          for (const id of boardAssetIds(b)) {
             const a = await guest.get(id);
             if (!a) throw Error("Missing image");
             await this.save(a);

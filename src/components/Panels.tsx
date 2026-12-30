@@ -54,6 +54,7 @@ import { formats } from "../features/export";
 import type { Editor } from "../editor/Editor";
 import s from "./Board.module.css";
 import { ShortcutDialog } from "./ShortcutDialog";
+import { PaperTrail } from "./PaperTrail";
 type Props = { e: Editor };
 function Toggle({
   label,
@@ -1195,7 +1196,9 @@ export function Panels({ e }: Props) {
           : { top: 48, left: k === "pages" ? "min(100px, 100% - 268px)" : 8 };
   return (
     <>
-      {tool === "story" ? (
+      {k === "paperTrail" ? (
+        <PaperTrail e={e} key={e.board.id} />
+      ) : tool === "story" ? (
         <motion.div
           className={s.popover + " " + s.story}
           initial={{ opacity: 0 }}
@@ -1215,6 +1218,7 @@ export function Panels({ e }: Props) {
         k !== "help" &&
         k !== "savedViews" &&
         k !== "searchAll" &&
+        k !== "paperTrail" &&
         !showStyles && (
           <motion.section
             data-popup=""

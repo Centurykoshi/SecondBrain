@@ -1,12 +1,15 @@
 import { zipSync, unzipSync, strToU8, strFromU8 } from "fflate";
 import { z } from "zod";
-import { type Board, type Asset, boardSchema, uid } from "../editor/model";
+import {
+  type Board,
+  type Asset,
+  boardSchema,
+  boardAssetIds,
+  uid,
+} from "../editor/model";
 import { detect } from "../features/media";
 import type { AssetStore } from "./local";
-const references = (b: Board) =>
-  new Set(
-    b.pages.flatMap((p) => p.shapes.flatMap((s) => (s.asset ? [s.asset] : []))),
-  );
+const references = boardAssetIds;
 const limit = 320 * 1024 * 1024;
 const manifest = z
   .object({
@@ -143,5 +146,7 @@ export async function restoreArchive(file: Blob, store: AssetStore) {
   board.name = board.name.slice(0, 135) + " (restored)";
   for (const p of board.pages)
     for (const s of p.shapes) if (s.asset) s.asset = map.get(s.asset)!;
+  for (const ref of board.paperTrail ?? [])
+    if (ref.asset) ref.asset = map.get(ref.asset)!;
   return board;
 }

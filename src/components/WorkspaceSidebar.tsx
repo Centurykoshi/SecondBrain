@@ -16,6 +16,7 @@ import {
   Settings,
   FolderOpen,
   ImagePlus,
+  Inbox,
   Archive,
   ChevronDown,
   X,
@@ -686,6 +687,14 @@ export function WorkspaceSidebar({ e }: Props) {
             New file
           </button>
           <button
+            aria-expanded={e.state.popup === "paperTrail"}
+            title={e.hint("paperTrail", "Paper Trail")}
+            onClick={() => menu("paperTrail")}
+          >
+            <Inbox />
+            Paper Trail
+          </button>
+          <button
             aria-expanded={mode === "manage"}
             onClick={() => setMode(mode === "manage" ? "browse" : "manage")}
           >
@@ -739,11 +748,7 @@ export function WorkspaceSidebar({ e }: Props) {
               </div>
               {problem && <p role="alert">{problem}</p>}
               {creating && (
-                <div
-                  className={s.fileLine}
-                  data-active="true"
-                  data-project=""
-                >
+                <div className={s.fileLine} data-active="true" data-project="">
                   <div className={s.projectNameDraft}>
                     <FolderOpen className={s.folderIcon} />
                     <input

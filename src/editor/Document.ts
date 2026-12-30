@@ -12,6 +12,7 @@ import {
   type Board,
   type Camera,
   type Shape,
+  type TrailItem,
   type Settings,
   type Photo,
   type Style,
@@ -347,6 +348,7 @@ export class Document {
     pid = this.pid,
     merge = "",
     changed?: Shape[],
+    changes: Partial<Pick<Board, "paperTrail">> = {},
   ) {
     if (!merge || this.lastChange !== merge || Date.now() - this.lastTime > 500)
       this.past.push(this.snapshot());
@@ -354,20 +356,27 @@ export class Document {
     this.lastTime = Date.now();
     if (this.past.length > 80) this.past.shift();
     this.future = [];
-    this.board = { ...this.board, pages };
+    this.board = { ...this.board, ...changes, pages };
     this.pid = pid;
     this.ids = new Set(ids);
     if (changed) this.updateIndex(changed);
     else this.rebuild();
     this.schedule(true);
   }
-  setShapes(a: Shape[], ids?: string[], merge = "") {
+  setShapes(
+    a: Shape[],
+    ids?: string[],
+    merge = "",
+    changes: Partial<Pick<Board, "paperTrail">> = {},
+  ) {
     const shapes = bindings(a.map((s, i) => (s.z === i ? s : { ...s, z: i })));
     this.commit(
       this.board.pages.map((p) => (p.id === this.pid ? { ...p, shapes } : p)),
       ids,
       this.pid,
       merge,
+      undefined,
+      changes,
     );
   }
   private commitChanged(
@@ -383,6 +392,20 @@ export class Document {
       merge,
       changed,
     );
+  }
+  /** Keep inbox and placed shapes in one undo/redo step. */
+  commitTrail(items: TrailItem[], rows?: Shape[]) {
+    if (rows?.length)
+      this.setShapes(
+        [...this.shapes, ...rows],
+        rows.map((s) => s.id),
+        "",
+        { paperTrail: items },
+      );
+    else
+      this.commit(this.board.pages, Array.from(this.ids), this.pid, "", [], {
+        paperTrail: items,
+      });
   }
   replace(rows: Shape[], merge = "") {
     const m = new Map(rows.map((s) => [s.id, s]));
