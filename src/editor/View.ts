@@ -91,6 +91,15 @@ export class View extends Document {
   dpr = 1;
 
   transient: Shape[] = [];
+  private voicePreview?: { owner: symbol; row: Shape; board: string; page: string };
+  // Render only: this transient row never enters the board or spatial index.
+  setVoicePreview(owner: symbol, row: Shape | undefined) {
+    if (row) {
+      this.voicePreview = { owner, row, board: this.board.id, page: this.pid };
+    } else if (this.voicePreview?.owner === owner) this.voicePreview = undefined;
+    else return;
+    this.invalidate();
+  }
   hidden = new Set<string>();
   marquee?: Rect;
   guides: { x?: number; y?: number } = {};
@@ -228,6 +237,8 @@ export class View extends Document {
     const start = performance.now();
     this.prepareTransient();
     this.frame = 0;
+    const voice = this.voicePreview?.board === this.board.id &&
+      this.voicePreview.page === this.pid ? this.voicePreview.row : undefined;
     const c = this.canvas.getContext("2d")!,
       a = this.top.getContext("2d")!,
       { zoom: z, x, y } = this.cam,
@@ -279,7 +290,7 @@ export class View extends Document {
         Math.abs(l.cam.x - x) < margin &&
         Math.abs(l.cam.y - y) < margin &&
         !this.hidden.size &&
-        !this.state.edit &&
+        !this.state.edit && !voice &&
         l.image.width === Math.ceil((this.w + margin * 2) * d) &&
         l.image.height === Math.ceil((this.h + margin * 2) * d);
       if (!reusable) {
@@ -288,7 +299,7 @@ export class View extends Document {
         this.stats.visible = shapes.length;
         this.layer = undefined;
         const dense =
-          shapes.length > 350 && !this.hidden.size && !this.state.edit;
+          shapes.length > 350 && !this.hidden.size && !this.state.edit && !voice;
         let target = c;
         if (dense) {
           const image = (this.overview ??= document.createElement("canvas"));
@@ -318,7 +329,8 @@ export class View extends Document {
         } else {
           this.overview = undefined;
         }
-        for (const s of shapes)
+        for (const original of shapes) {
+          const s = voice?.id === original.id ? voice : original;
           if (!this.hidden.has(s.id)) {
             if (
               s.photo &&
@@ -344,6 +356,8 @@ export class View extends Document {
               target.globalAlpha = 1;
             } else paint(target, s, options);
           }
+        }
+        if (voice && !this.byId.has(voice.id)) paint(target, voice, options);
       }
       if (this.layer) {
         c.resetTransform();

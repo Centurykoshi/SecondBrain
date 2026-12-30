@@ -1,0 +1,173 @@
+import { test, expect, type Page, type WebSocketRoute } from "@playwright/test";
+
+type Harness = Window & { voiceTone?: (on: boolean) => void };
+type Peer = { ws: WebSocketRoute; audio: number; ends: number };
+
+async function setup(p: Page) {
+  const peers: Peer[] = [];
+  let batch = 0, tokens = 0;
+  await p.addInitScript(() => {
+    Object.defineProperty(navigator.mediaDevices, "getUserMedia", {
+      value: async () => {
+        const c = new AudioContext(); await c.resume();
+        const stream = c.createMediaStreamDestination(), osc = c.createOscillator(), gain = c.createGain();
+        gain.gain.value = 0;
+        osc.connect(gain); gain.connect(stream); osc.start();
+        (window as Harness).voiceTone = (on) => gain.gain.setValueAtTime(on ? .6 : 0, c.currentTime);
+        return stream.stream;
+      },
+    });
+  });
+  await p.route("**/api/dictate/live-token", async route => {
+    expect(route.request().headers()["x-live-dictation"]).toBe("1");
+    tokens++;
+    await route.fulfill({ json: { token: "auth_tokens/synthetic-local-only", expiresAt: Date.now() + 600000 } });
+  });
+  await p.route("**/api/dictate", async route => {
+    batch++; await route.fulfill({ json: { text: "Unexpected batch replay." } });
+  });
+  await p.routeWebSocket(/BidiGenerateContentConstrained\?access_token=/, ws => {
+    expect(decodeURIComponent(ws.url())).toContain("access_token=auth_tokens/synthetic-local-only");
+    const peer = { ws, audio: 0, ends: 0 }; peers.push(peer);
+    ws.onMessage(raw => {
+      const m = JSON.parse(typeof raw === "string" ? raw : raw.toString());
+      if (m.setup) {
+        expect(m.setup).toEqual({
+          model: "models/gemini-transcribe-live-1",
+          generationConfig: { responseModalities: ["TEXT"] },
+          inputAudioTranscription: { languageCodes: [], mode: "SMART" },
+        });
+        ws.send(JSON.stringify({ setupComplete: {} }));
+      }
+      if (m.realtimeInput?.audio) {
+        const a = m.realtimeInput.audio;
+        expect(a.mimeType).toBe("audio/pcm;rate=16000");
+        const size = Buffer.from(a.data, "base64").length;
+        expect(size).toBeGreaterThan(0); expect(size).toBeLessThanOrEqual(3200);
+        expect(size % 640).toBe(0); peer.audio++;
+      }
+      if (m.realtimeInput?.audioStreamEnd) peer.ends++;
+    });
+  });
+  return { peers, count: () => ({ batch, tokens }) };
+}
+async function area(p: Page, x = 310, y = 220) {
+  await p.mouse.move(x, y); await p.mouse.down();
+  await p.mouse.move(x + 330, y + 220, { steps: 6 }); await p.mouse.up();
+  await expect(p.getByLabel("Type in selected area")).toBeFocused();
+}
+async function begin(p: Page) {
+  await p.goto("/?profile"); await p.waitForFunction(() => window.paperboard?.ready);
+  await area(p); await p.getByRole("button", { name: "Enable mic" }).click();
+  await expect(p.getByRole("button", { name: "Listening · Turn off voice typing" })).toBeVisible({ timeout: 8000 });
+}
+async function tone(p: Page, on: boolean) {
+  await p.evaluate(value => (window as Harness).voiceTone?.(value), on);
+}
+const shapes = (p: Page) => p.evaluate(() => window.paperboard.shapes.map(({ text, id }) => ({ text, id })));
+function interim(peer: Peer, text: string) {
+  peer.ws.send(JSON.stringify({ serverContent: { interimInputTranscription: { text } } }));
+}
+function final(peer: Peer, text: string) {
+  peer.ws.send(JSON.stringify({ serverContent: { inputTranscription: { text }, turnComplete: true } }));
+}
+
+test("genuine native incoming words, no premature save, cumulative SMART final once", async ({ page: p }, info) => {
+  const h = await setup(p); await begin(p); await tone(p, true);
+  await expect.poll(() => h.peers[0]?.audio ?? 0).toBeGreaterThan(2);
+  const peer = h.peers[0];
+  interim(peer, "A bright");
+  await expect(p.getByLabel("Type in selected area")).toHaveValue("A bright");
+  interim(peer, "A bright afternoon");
+  await expect(p.getByLabel("Type in selected area")).toHaveValue("A bright afternoon");
+  await expect(p.getByLabel("Type in selected area")).toBeFocused();
+  expect(await shapes(p)).toEqual([]);
+  await p.screenshot({ path: info.outputPath("live-native-interim.png") });
+  await tone(p, false);
+  await expect.poll(() => peer.ends).toBeGreaterThan(0);
+  final(peer, "A bright afternoon.");
+  await expect.poll(() => shapes(p)).toEqual([expect.objectContaining({ text: "A bright afternoon." })]);
+  const id = (await shapes(p))[0].id;
+  await tone(p, true); interim(peer, "in the park");
+  await p.waitForTimeout(180);
+  expect(await shapes(p)).toEqual([{ id, text: "A bright afternoon." }]);
+  await tone(p, false); final(peer, "A bright afternoon in the park.");
+  await expect.poll(() => shapes(p)).toEqual([{ id, text: "A bright afternoon in the park." }]);
+  final(peer, "A bright afternoon in the park."); // repeated full final is idempotent
+  await p.waitForTimeout(100);
+  expect(await shapes(p)).toEqual([{ id, text: "A bright afternoon in the park." }]);
+  expect(h.count()).toEqual({ tokens: 1, batch: 0 });
+  await p.screenshot({ path: info.outputPath("live-native-final.png") });
+  await p.evaluate(() => window.paperboard.flush());
+  await p.reload(); await p.waitForFunction(() => window.paperboard?.ready);
+  expect(await shapes(p)).toEqual([{ id, text: "A bright afternoon in the park." }]);
+});
+test("Escape discards provisional text and closes its socket; new selection is independent", async ({ page: p }) => {
+  const h = await setup(p); await begin(p); await tone(p, true);
+  await expect.poll(() => h.peers[0]?.audio ?? 0).toBeGreaterThan(0);
+  const peer = h.peers[0];
+  interim(peer, "Abandoned words");
+  await expect(p.getByLabel("Type in selected area")).toHaveValue("Abandoned words");
+  await p.keyboard.press("Escape");
+  await expect(p.getByLabel("Type in selected area")).toHaveCount(0);
+  expect(await shapes(p)).toEqual([]);
+  await area(p, 500, 330);
+  await expect.poll(() => h.peers.length).toBe(2);
+  await expect(p.getByRole("button", { name: "Listening · Turn off voice typing" })).toBeVisible();
+  await tone(p, true); await expect.poll(() => h.peers[1].audio).toBeGreaterThan(0);
+  final(h.peers[1], "New selection.");
+  await expect.poll(() => shapes(p)).toEqual([expect.objectContaining({ text: "New selection." })]);
+  expect(h.count()).toEqual({ tokens: 2, batch: 0 });
+});
+test("normal stop finalizes one active Live turn and never replays audio", async ({ page: p }) => {
+  const h = await setup(p); await begin(p); await tone(p, true);
+  await expect.poll(() => h.peers[0]?.audio ?? 0).toBeGreaterThan(0);
+  const peer = h.peers[0];
+  interim(peer, "Stopping");
+  await expect(p.getByLabel("Type in selected area")).toHaveValue("Stopping");
+  await p.getByRole("button", { name: "Listening · Turn off voice typing" }).click();
+  await expect.poll(() => peer.ends).toBeGreaterThan(0);
+  final(peer, "Stopping safely.");
+  await expect.poll(() => shapes(p)).toEqual([expect.objectContaining({ text: "Stopping safely." })]);
+  expect(h.count()).toEqual({ tokens: 1, batch: 0 });
+});
+test("disconnect after audio keeps confirmed text and never falls back to batch", async ({ page: p }) => {
+  const h = await setup(p); await begin(p); await tone(p, true);
+  await expect.poll(() => h.peers[0]?.audio ?? 0).toBeGreaterThan(0);
+  const peer = h.peers[0]; final(peer, "Already saved.");
+  await expect.poll(() => shapes(p)).toEqual([expect.objectContaining({ text: "Already saved." })]);
+  interim(peer, "unsaved noise");
+  peer.ws.close({ code: 1011, reason: "Synthetic connection loss" });
+  await expect(p.getByRole("button", { name: "Enable voice typing" })).toBeVisible();
+  expect((await shapes(p)).map(x => x.text)).toEqual(["Already saved."]);
+  expect(h.count()).toEqual({ tokens: 1, batch: 0 });
+});
+test("native manual insertion during provisional words does not save speculation", async ({ page: p }) => {
+  const h = await setup(p); await begin(p); await tone(p, true);
+  await expect.poll(() => h.peers[0]?.audio ?? 0).toBeGreaterThan(0);
+  interim(h.peers[0], "Unconfirmed");
+  await expect(p.getByLabel("Type in selected area")).toHaveValue("Unconfirmed");
+  await p.keyboard.insertText("Manual:");
+  await expect(p.getByLabel("Type in selected area")).toHaveValue("Manual:");
+  final(h.peers[0], "spoken words.");
+  await expect(p.getByLabel("Type in selected area")).toHaveValue("Manual: spoken words.");
+  await p.keyboard.press("Control+Enter");
+  await expect.poll(() => shapes(p)).toEqual([expect.objectContaining({ text: "Manual: spoken words." })]);
+  expect(h.count()).toEqual({ tokens: 1, batch: 0 });
+});
+
+
+test("physical typing into a visible native interim stays in the editor and click-away saves only manual text", async ({ page: p }) => {
+  const h = await setup(p); await begin(p); await tone(p, true);
+  await expect.poll(() => h.peers[0]?.audio ?? 0).toBeGreaterThan(0);
+  interim(h.peers[0], "Speculative phrase");
+  await expect(p.getByLabel("Type in selected area")).toHaveValue("Speculative phrase");
+  await p.keyboard.type("Manual only");
+  await expect(p.getByLabel("Type in selected area")).toHaveValue("Manual only");
+  await expect(p.getByLabel("Type in selected area")).toBeFocused();
+  interim(h.peers[0], "still speculative");
+  await expect(p.getByLabel("Type in selected area")).toHaveValue("Manual only still speculative");
+  await p.mouse.click(185, 105);
+  await expect.poll(() => shapes(p)).toEqual([expect.objectContaining({ text: "Manual only" })]);
+  expect(h.count()).toEqual({ tokens: 1, batch: 0 });
+});

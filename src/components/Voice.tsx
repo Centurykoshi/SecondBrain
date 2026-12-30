@@ -2,6 +2,8 @@ import { useState, useEffect, useRef } from "react";
 import { Mic, MicOff, AudioLines, LoaderCircle } from "lucide-react";
 import type { Editor } from "../editor/Editor";
 import { destination, phrases, wave } from "../features/dictation";
+import { LiveTranscription } from "../features/liveTranscription";
+import { liveDestination } from "../features/liveDestination";
 import s from "./Board.module.css";
 
 const key = "second-brain:voice-v1";
@@ -15,6 +17,7 @@ export function Voice({ e }: { e: Editor }) {
   const [prompt, setPrompt] = useState(false);
 
   const generation = useRef(0);
+  const liveConnection = useRef<LiveTranscription | undefined>(undefined);
   const row = e.state.edit ?? (e.ids.size === 1 ? e.selected[0] : undefined);
   const target =
     visible &&
@@ -63,6 +66,9 @@ export function Voice({ e }: { e: Editor }) {
     setPhase("idle");
     if (mode !== "on" || !target) return;
     const write = destination(e, target);
+    const liveWrite = liveDestination(e, target);
+    const session = new AbortController();
+    let live: LiveTranscription | undefined, liveReady = false;
     const epoch = generation.current;
     let closed = false,
       discard = false;
@@ -71,7 +77,9 @@ export function Voice({ e }: { e: Editor }) {
       node: AudioWorkletNode | undefined;
     let chain = Promise.resolve(),
       queued = 0;
-    const valid = () => !discard && epoch === generation.current;
+    const valid = () => !discard && epoch === generation.current &&
+      e.board.id + "/" + e.pid === scope;
+    const liveValid = () => valid() && liveWrite.valid();
     const fail = (error: string) => {
       if (!valid()) return;
       e.message(error);
@@ -91,7 +99,7 @@ export function Voice({ e }: { e: Editor }) {
       if (!closed) setPhase("writing");
       chain = chain
         .then(async () => {
-          if (!valid()) return;
+          if (!valid() || (!e.byId.has(target.id) && e.state.edit?.id !== target.id)) return;
           const result = await fetch("/api/dictate", {
             method: "POST",
             headers: { "Content-Type": "audio/wav" },
@@ -103,7 +111,7 @@ export function Voice({ e }: { e: Editor }) {
             fail(data.error || "Voice typing paused. Try again.");
             return;
           }
-          if (valid() && data.text) write(data.text);
+          if (valid() && data.text && (e.byId.has(target.id) || e.state.edit?.id === target.id)) write(data.text);
         })
         .catch(() =>
           fail("Voice typing lost its connection. Please try again."),
@@ -114,17 +122,32 @@ export function Voice({ e }: { e: Editor }) {
         });
     });
     function dispose(cancel = false) {
-      if (closed) return;
+      if (closed) {
+        if (cancel) { discard = true; live?.stop(); liveWrite.clear(); }
+        return;
+      }
       closed = true;
       discard = cancel;
-      if (!cancel) detector.flush();
+      window.clearTimeout(timer);
+      if (live) {
+        if (cancel || !liveReady) {
+          session.abort();
+          live.stop();
+          liveWrite.clear();
+        } else {
+          // Stopping on the same selection gives the existing Live turn a
+          // short finalization window. No audio is replayed to another API.
+          void live.finish().finally(() => liveWrite.clear());
+        }
+      } else if (!cancel) detector.flush();
+      else session.abort();
       node?.disconnect();
       if (node) node.port.onmessage = null;
       stream?.getTracks().forEach((t) => t.stop());
       if (ctx && ctx.state !== "closed") void ctx.close();
     }
     function cancel(ev: KeyboardEvent) {
-      if (ev.key === "Escape") {
+      if (ev.key === "Escape" && !ev.isComposing) {
         dispose(true);
         setPhase("idle");
       }
@@ -162,10 +185,50 @@ export function Voice({ e }: { e: Editor }) {
           fail("Tap the mic to resume voice typing.");
           return;
         }
+        // Close any previously draining session before connecting another.
+        liveConnection.current?.stop();
+        const candidate = new LiveTranscription({
+          interim(text) {
+            if (liveValid() && !liveWrite.interim(text)) {
+              fail("Text changed while dictating. Select it again to resume.");
+            }
+          },
+          final(text) {
+            if (liveValid() && !liveWrite.final(text)) {
+              fail("Text changed while dictating. Select it again to resume.");
+            }
+          },
+          failed() {
+            if (!closed) fail("Live voice typing lost its connection. Select again to resume.");
+          },
+          expiring() {
+            if (closed) return;
+            dispose();
+            setPhase("idle");
+            e.message("Voice paused after two minutes. Deselect and select again to resume.");
+          },
+        });
+        live = candidate;
+        liveConnection.current = candidate;
+        try {
+          await candidate.connect(session.signal);
+          liveReady = true;
+        } catch {
+          candidate.stop();
+          if (closed || session.signal.aborted) return;
+          // No PCM has been streamed yet, so the old phrase route is safe.
+          live = undefined;
+          if (liveConnection.current === candidate) liveConnection.current = undefined;
+          e.message("Live voice typing is unavailable. Using the original voice transcription.");
+        }
+        if (closed) { candidate.stop(); return; }
         const source = context.createMediaStreamSource(stream);
         node = new AudioWorkletNode(context, "voice-input");
         node.port.onmessage = (ev) => {
-          if (!closed && !document.hidden) detector.push(ev.data);
+          if (!closed && !document.hidden) {
+            if (liveReady && live) live.push(ev.data);
+            else detector.push(ev.data);
+          }
         };
         source.connect(node);
         node.connect(context.destination);
@@ -266,7 +329,7 @@ export function Voice({ e }: { e: Editor }) {
           <strong>Type by speaking</strong>
           <p>
             Listen automatically when you select a photo, note, text or empty
-            area. Speech clips go to Gemini for transcription.
+            area. Audio goes to Gemini as you speak, or as clips if live voice is unavailable.
           </p>
           <div>
             <button onClick={() => choose("off")}>Turn off</button>
