@@ -1,3 +1,9 @@
+import {
+  downloadImage,
+  uploadImage,
+  isCloudImage,
+  locator,
+} from "./cloudinary";
 import { AwsClient } from "aws4fetch";
 import { createHash } from "node:crypto";
 import { pool } from "./auth";
@@ -23,12 +29,14 @@ const path = (owner: string, digest: string) =>
 
 export async function readPart(owner: string, digest: string) {
   const { rows } = await pool.query(
-    "select payload from sb_part where owner_id=$1 and digest=$2",
+    "select payload, bytes from sb_part where owner_id=$1 and digest=$2",
     [owner, digest],
   );
   if (!rows.length) return new Response(null, { status: 404 });
   let bytes = rows[0].payload;
-  if (!bytes) {
+  if (isCloudImage(bytes, rows[0].bytes)) {
+    bytes = await downloadImage(owner, digest);
+  } else if (!bytes) {
     if (!r2) throw Error("Missing storage configuration");
     const result = await r2.fetch(path(owner, digest));
     if (!result.ok) throw Error("Media unavailable");
@@ -60,6 +68,7 @@ export async function writePart(owner: string, digest: string, data: Buffer) {
       [owner, digest],
     );
     if (!found.rowCount) {
+      let payload: Buffer | null = data;
       if (!r2) {
         const used = await db.query(
           "select coalesce(sum(bytes),0) as total from sb_part where owner_id=$1 and payload is not null",
@@ -67,7 +76,15 @@ export async function writePart(owner: string, digest: string, data: Buffer) {
         );
         if (Number(used.rows[0].total) + data.length > 100 * 1024 * 1024)
           return new Response(null, { status: 413 });
-      } else {
+      }
+      const uploaded = await uploadImage(owner, digest, data).catch(() => {
+        console.warn("Cloudinary upload failed. Using existing media storage.");
+        return false;
+      });
+      if (uploaded) {
+        payload = locator;
+      } else if (r2) {
+        payload = null;
         const result = await r2.fetch(path(owner, digest), {
           method: "PUT",
           body: new Uint8Array(data),
@@ -76,7 +93,7 @@ export async function writePart(owner: string, digest: string, data: Buffer) {
       }
       await db.query(
         "insert into sb_part(owner_id,digest,bytes,payload) values ($1,$2,$3,$4)",
-        [owner, digest, data.length, r2 ? null : data],
+        [owner, digest, data.length, payload],
       );
     }
     await db.query("commit");
