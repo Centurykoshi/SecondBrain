@@ -1294,8 +1294,18 @@ export function Panels({ e }: Props) {
                 </button>
                 <button onClick={() => e.backup()}>
                   <Download />
-                  Editable backup
+                  Save whiteboard
                 </button>
+                <button onClick={() => { e.menu(""); e.pickBackup(); }}>
+                  <FilePenLine /> Import whiteboard
+                </button>
+                {e.canLinkFile && (
+                  <button onClick={() => void e.toggleFileSave()}>
+                    <Download /> {e.linkedFile ? "Stop file autosave" : "Autosave to file…"}
+                  </button>
+                )}
+                <p>{e.linkedFile ? "Autosaving to " + e.linkedFile.handle.name + " while open."
+                  : "Editable .paperboard files keep strokes, images and pages. Import opens a copy."}</p>
               </>
             )}
             {k === "zoom" && (

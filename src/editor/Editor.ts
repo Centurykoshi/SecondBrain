@@ -388,21 +388,36 @@ export class Editor extends View {
           );
           return;
         }
-        void this.importFiles(
-          Array.from(ev.dataTransfer?.files || []),
-          this.xy(ev),
-        );
+        const files = Array.from(ev.dataTransfer?.files || []);
+        if (files.some(file => /\.(paperboard|zip)$/i.test(file.name))) {
+          if (files.length !== 1) this.message("Drop one whiteboard at a time.");
+          else void this.restore(files[0]);
+          return;
+        }
+        void this.importFiles(files, this.xy(ev));
       },
       opt,
     );
     document.addEventListener(
       "visibilitychange",
       () => {
-        if (document.hidden) void this.flush();
+        if (document.hidden) {
+          void this.flush();
+          void this.linkedFile?.flush();
+        }
       },
       opt,
     );
-    window.addEventListener("pagehide", () => void this.flush(), opt);
+    window.addEventListener("pagehide", () => {
+      void this.flush();
+      void this.linkedFile?.flush();
+    }, opt);
+    window.addEventListener("beforeunload", ev => {
+      if (!this.linkedFile?.pending) return;
+      void this.linkedFile.flush();
+      ev.preventDefault();
+      ev.returnValue = true;
+    }, opt);
     if (new URLSearchParams(location.search).has("profile"))
       Object.assign(window, { paperboard: this });
     return () => {
@@ -680,7 +695,7 @@ export class Editor extends View {
         this.pick();
         break;
       case "backup":
-        void this.backup();
+        void this.saveShortcut();
         break;
       case "export":
         void this.exportImage("download");

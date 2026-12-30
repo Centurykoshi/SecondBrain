@@ -186,6 +186,40 @@ export class Local implements BoardRepository, AssetStore {
     const tx = db.transaction("prefs", "readwrite");
     await Promise.all([tx.store.put(s, id), tx.store.put(id, "last"), tx.done]);
   }
+  // Project names are stored on each paper. Rename metadata and preferences
+  // together without rewriting stroke records or replacing cloud revisions.
+  async renameProject(from: string, value: string, activeId: string) {
+    const to = value.trim();
+    if (this.volatile || !to || to.length > 80) throw Error("Enter a valid project name.");
+    const db = await this.db;
+    const tx = db.transaction(["boards", "prefs"], "readwrite");
+    const prefs = tx.objectStore("prefs"), boards = tx.objectStore("boards");
+    const rows: Meta[] = await boards.getAll();
+    const names: string[] = await prefs.get("projects:v1") || [];
+    const colors: Record<string,string> = await prefs.get("folderTints:v1") || {};
+    const members = rows.filter(m => m.board.project === from);
+    if (!members.length && !names.includes(from)) throw Error("Project changed. Reopen the sidebar.");
+    const all = [...names, ...rows.map(m => m.board.project)];
+    if (all.some(n => n && n !== from && n.toLowerCase() === to.toLowerCase()))
+      throw Error("Choose a different project name.");
+    const active = rows.find(m => m.board.id === activeId);
+    if (active && active.revision !== this.revisions.get(activeId))
+      throw Error("Another tab changed this paper. Reload before renaming.");
+    const next = Array.from(new Set([...names, from].map(n => n === from ? to : n)));
+    const tint = colors["#" + from];
+    delete colors["#" + from];
+    if (tint) colors["#" + to] = tint;
+    await Promise.all([
+      prefs.put(next, "projects:v1"), prefs.put(colors, "folderTints:v1"),
+      ...members.map(m => boards.put({
+        ...m, board: { ...m.board, project: to }, revision: m.revision + 1,
+        ...(this.owner ? { pending: true } : {}),
+      }, m.board.id)),
+      tx.done,
+    ]);
+    if (active?.board.project === from) this.revisions.set(activeId, active.revision + 1);
+    return { next, colors };
+  }
   async listBoards() {
     return (await this.db).getAll("boards").then((a: Meta[]) =>
       a

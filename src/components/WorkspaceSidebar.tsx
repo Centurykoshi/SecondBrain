@@ -91,6 +91,7 @@ export function WorkspaceSidebar({ e }: Props) {
   const [tints, setTints] = useState<Record<string, string>>({});
   const [palette, setPalette] = useState("");
   const [problem, report] = useState("");
+  const [renaming, setRenaming] = useState("");
   const [moving, setMoving] = useState("");
   const submitting = useRef(false);
   const cancelledProject = useRef(false);
@@ -486,6 +487,40 @@ export function WorkspaceSidebar({ e }: Props) {
       if (renamePending.current === task) renamePending.current = null;
     });
   }
+  async function renameFolder(from: string, raw: string) {
+    if (submitting.current || busy) return;
+    const to = raw.trim();
+    if (to === from) { setRenaming(""); return; }
+    if (!to) { report("Enter a project name."); return; }
+    const repo = e.repo, active = e.board.id;
+    submitting.current = true;
+    markBusy(true);
+    report("");
+    try {
+      await renamePending.current;
+      await e.flush();
+      if (repo !== e.repo || active !== e.board.id || e.failed || !e.ready)
+        throw Error("Save the active paper before renaming.");
+      const { next, colors } = await repo.renameProject(from, to, active);
+      if (repo !== e.repo) return;
+      if (e.board.project === from) e.updateDetails({ project: to });
+      if (paperDraftRef.current?.project === from)
+        updatePaperDraft({ ...paperDraftRef.current, project: to });
+      folderVersion.current++;
+      setRows(old => old.map(row => row.project === from ? { ...row, project: to } : row));
+      setFolders(next);
+      setTints(colors);
+      hide(old => old.map(n => n === from ? to : n));
+      setRenaming("");
+      refresh(n => n + 1);
+      if (e.cloud) void e.cloud.sync();
+    } catch (err) {
+      report(err instanceof Error ? err.message : "Could not rename project.");
+    } finally {
+      submitting.current = false;
+      markBusy(false);
+    }
+  }
   async function saveFolder(
     project: string,
     action: "create" | "remove" | "tint",
@@ -866,12 +901,19 @@ export function WorkspaceSidebar({ e }: Props) {
                 }}
               >
                 <FolderOpen />
-                Restore backup
+                Import whiteboard
               </button>
               <button onClick={() => void e.backup()}>
                 <Archive />
-                Save backup
+                Save whiteboard
               </button>
+              {e.canLinkFile && (
+                <button title={e.linkedFile?.handle.name || "Choose a .paperboard file to update while this paper is open"}
+                  onClick={() => void e.toggleFileSave()}>
+                  <HardDrive />
+                  {e.linkedFile ? "Stop file autosave" : "Autosave to file…"}
+                </button>
+              )}
               <button onClick={() => menu("actions")}>
                 <PencilLine />
                 Object actions
@@ -949,9 +991,29 @@ export function WorkspaceSidebar({ e }: Props) {
                     data-project=""
                     style={{ "--folder": tint } as React.CSSProperties}
                   >
+                    {renaming === f ? (
+                      <form className={s.fileLine} onSubmit={ev => {
+                        ev.preventDefault();
+                        void renameFolder(f, String(new FormData(ev.currentTarget).get("folder")));
+                      }}>
+                        <div className={s.projectNameDraft}>
+                          <FolderOpen className={s.folderIcon} />
+                          <input autoFocus name="folder" aria-label="Rename project" maxLength={80}
+                            defaultValue={f} onFocus={ev => ev.currentTarget.select()}
+                            onKeyDown={ev => {
+                              if (ev.key !== "Escape" || ev.nativeEvent.isComposing) return;
+                              ev.stopPropagation(); setRenaming(""); report("");
+                            }} />
+                        </div>
+                        <button disabled={busy} type="submit" aria-label="Save project name"><Check /></button>
+                        <button disabled={busy} type="button" aria-label="Cancel rename"
+                          onClick={() => { setRenaming(""); report(""); }}><X /></button>
+                      </form>
+                    ) : (
                     <div className={s.fileLine}>
                       <button
                         aria-expanded={expanded}
+                        onDoubleClick={() => { if (!busy) setRenaming(f); }}
                         onClick={() =>
                           hide(
                             expanded
@@ -967,6 +1029,10 @@ export function WorkspaceSidebar({ e }: Props) {
                         )}
                         <span>{f}</span>
                         <small>{members.length}</small>
+                      </button>
+                      <button aria-label={"Rename project " + f} title="Rename project" disabled={busy}
+                        onClick={() => { report(""); setPalette(""); setRenaming(f); }}>
+                        <PencilLine />
                       </button>
                       <button
                         aria-label={"Project color for " + f}
@@ -984,7 +1050,8 @@ export function WorkspaceSidebar({ e }: Props) {
                         <Plus />
                       </button>
                     </div>
-                    {palette === f && (
+                    )}
+                    {palette === f && renaming !== f && (
                       <div className={s.organize}>
                         <div className={s.swatches}>
                           {Object.entries({

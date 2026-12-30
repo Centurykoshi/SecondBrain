@@ -34,6 +34,7 @@ import { Cache } from "../features/cache";
 import { prepare } from "../features/prepare";
 import { portalPreview } from "../features/portal";
 import { availableStoryFrames, frameCamera } from "../features/storyboard";
+import { boardFilename, chooseFile, filePicker, WhiteboardFile } from "../storage/whiteboardFile";
 import { pack, restoreArchive } from "../storage/archive";
 import {
   compose,
@@ -1002,19 +1003,74 @@ export class View extends Document {
     this.message("Previous paper view restored.");
     return true;
   }
+  linkedFile?: WhiteboardFile;
+  get canLinkFile() { return !!filePicker(); }
+  override schedule(doc = false) {
+    super.schedule(doc);
+    if (doc) this.linkedFile?.queue(this.board);
+  }
+  async toggleFileSave() {
+    if (this.linkedFile) {
+      const file = this.linkedFile;
+      await file.flush();
+      if (file === this.linkedFile) {
+        this.linkedFile = undefined;
+        this.refresh();
+        this.message("File autosave stopped. Browser autosave stays on.");
+      }
+      return;
+    }
+    const id = this.board.id, repo = this.repo;
+    try {
+      const handle = await chooseFile(this.board.name);
+      if (id !== this.board.id || repo !== this.repo || this.linkedFile) return;
+      if (!handle.name.toLowerCase().endsWith(".paperboard"))
+        throw Error("Choose a .paperboard file.");
+      const file: WhiteboardFile = new WhiteboardFile(id, handle, repo, reason => {
+        if (file === this.linkedFile) this.linkedFile = undefined;
+        this.refresh();
+        this.message("File autosave stopped. " + reason, true);
+      });
+      this.linkedFile = file;
+      this.refresh();
+      file.queue(this.board);
+      await file.flush();
+      if (file === this.linkedFile)
+        this.message("Autosaving to " + handle.name + " while this paper is open.");
+    } catch (err) {
+      if ((err as Error).name !== "AbortError")
+        this.message("Could not link the file. Use Save whiteboard to download a copy.");
+    }
+  }
+  async saveShortcut() {
+    const file = this.linkedFile;
+    if (!file) return this.backup();
+    file.queue(this.board);
+    await file.flush();
+    if (file === this.linkedFile) this.message("Saved " + file.handle.name);
+  }
   async backup() {
     try {
-      download(await pack(this.board, this.repo), "Board.paperboard");
+      const board = this.board;
+      download(await pack(board, this.repo), boardFilename(board.name));
     } catch (e) {
       this.message((e as Error).message);
     }
   }
   async restore(file: File) {
     try {
-      const b = await restoreArchive(file, this.repo);
-      await this.open(b);
+      const repo = this.repo, origin = this.board.id;
+      const current = () => this.ready && this.repo === repo && this.board.id === origin
+        && !this.failed && !repo.volatile && !this.dirty && !this.saving;
+      await this.flush();
+      if (!current()) return this.message("Save your current paper before importing.");
+      const b = await restoreArchive(file, repo);
+      await this.flush();
+      if (!current()) return this.message("The active paper changed. Retry the import.");
+      await this.open(b, current);
       this.fit();
-      this.message("Restored as a new local board");
+      await this.flush();
+      if (this.board.id === b.id && !this.failed) this.message("Imported and saved as a new editable paper.");
     } catch {
       this.message(
         "Unable to restore this backup. Check the file and available storage.",
@@ -1151,7 +1207,13 @@ export class View extends Document {
   }
   override async open(board?: Board, stillCurrent?: () => boolean) {
     this.stopWalk();
-    return super.open(board, stillCurrent);
+    const file = this.linkedFile;
+    if (file) await file.flush();
+    await super.open(board, stillCurrent);
+    if (file && this.linkedFile === file && file.id !== this.board.id) {
+      this.linkedFile = undefined;
+      this.refresh();
+    }
   }
   override tool(tool: Tool) {
     if (this.walking) this.stopWalk();
