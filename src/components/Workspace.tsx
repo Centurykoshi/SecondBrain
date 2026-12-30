@@ -26,6 +26,7 @@ import { WorkspaceSidebar, BoardName } from "./WorkspaceSidebar";
 import { MotionConfig } from "motion/react";
 import { Editor } from "../editor/Editor";
 import { hasStyleContext, Panels, TextEdit } from "./Panels";
+import { SavedViewsPanel } from "./SavedViewsPanel";
 import s from "./Board.module.css";
 
 const tools = [
@@ -233,6 +234,7 @@ export default function Workspace({
           </button>
           <Panels e={e} />
           {popup === "account" && <AccountPanel e={e} />}
+          {popup === "savedViews" && e.ready && <SavedViewsPanel e={e} />}
           {account && !e.ready && (
             <div className={s.loading}>Opening your workspace…</div>
           )}

@@ -1,0 +1,194 @@
+.dialog {
+  width: min(480px, calc(100vw - 24px));
+  max-width: none;
+  max-height: min(87dvh, 690px);
+  margin: auto;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--chrome, var(--paper));
+  color: var(--ink);
+  box-shadow: 0 18px 54px #1113;
+  touch-action: manipulation;
+}
+.dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+.dialog::backdrop {
+  background: #13151855;
+}
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 11px 12px 9px 18px;
+}
+.header h2 {
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  margin: 0;
+}
+.dialog .header button {
+  height: 32px;
+  min-width: 32px;
+}
+.body {
+  padding: 3px 16px 12px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+}
+.mapHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.mapHeader span {
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mapHeader small,
+.mapHint,
+.info,
+.empty,
+.footer,
+.view small {
+  color: var(--muted);
+  font-size: 12px;
+}
+.dialog .map {
+  display: block;
+  width: 100%;
+  height: auto;
+  min-width: 0;
+  padding: 0;
+  border: 1px solid var(--line);
+  background: var(--flat);
+  overflow: hidden;
+  cursor: crosshair;
+}
+.dialog .map canvas {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 480/172;
+  pointer-events: none;
+}
+.mapHint {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: 7px 0 15px;
+}
+.mapHint svg {
+  width: 13px;
+  height: 13px;
+}
+.add,
+.rename {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.add input,
+.rename input {
+  min-width: 0;
+  flex: 1;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--flat);
+  padding: 8px 10px;
+}
+.dialog .add button {
+  padding-inline: 9px;
+  font-weight: 500;
+  border: 1px solid var(--line);
+  background: var(--flat);
+}
+.dialog .add button svg {
+  width: 15px;
+}
+.info {
+  line-height: 1.4;
+  font-weight: 500;
+}
+.empty {
+  text-align: center;
+  padding: 10px 0;
+  margin: 0;
+}
+.rows {
+  margin: 12px -3px 0;
+  list-style: none;
+  padding: 0;
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+.dialog .row button:not(.view) {
+  height: 31px;
+  min-width: 31px;
+}
+.dialog .row button:not(.view) svg {
+  width: 15px;
+  height: 15px;
+}
+.dialog .view {
+  flex: 1;
+  min-width: 0;
+  height: auto;
+  min-height: 46px;
+  justify-content: flex-start;
+  gap: 8px;
+  text-align: left;
+  white-space: normal;
+}
+.view span {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.view strong,
+.view small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  display: block;
+}
+.view strong {
+  font-size: 13px;
+  font-weight: 500;
+}
+.rename {
+  flex: 1;
+  min-width: 0;
+  margin: 3px 0;
+}
+.footer {
+  border-top: 1px solid var(--line);
+  padding: 10px 16px;
+  font-size: 11px;
+}
+@media (max-width: 420px) {
+  .body {
+    padding-inline: 12px;
+  }
+  .dialog {
+    max-height: 90dvh;
+  }
+  .mapHeader small {
+    font-size: 10px;
+  }
+  .footer {
+    padding-inline: 12px;
+  }
+}

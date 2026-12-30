@@ -1213,6 +1213,7 @@ export function Panels({ e }: Props) {
         k !== "settings" &&
         k !== "account" &&
         k !== "help" &&
+        k !== "savedViews" &&
         !showStyles && (
           <motion.section
             data-popup=""
@@ -1277,6 +1278,7 @@ export function Panels({ e }: Props) {
             )}
             {k === "zoom" && (
               <>
+                <button onClick={() => e.menu("savedViews")}>Saved views</button>
                 <button onClick={() => e.zoom(1.25)}>
                   Zoom in<small>{e.shortcut("zoomIn")}</small>
                 </button>
