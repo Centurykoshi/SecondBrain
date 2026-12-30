@@ -11,7 +11,7 @@ test("organize papers without leaving the active one", async ({ page }) => {
   await page.getByLabel("Project name").press("Enter");
   await button("New paper in Film studies").click();
   await page.getByLabel("New board name").fill("Storyboard");
-  await button("Create").click();
+  await page.getByLabel("New board name").press("Enter");
   await expect(button("Rename board")).toHaveText("Storyboard");
   await button("Untitled").dblclick();
   const name = page.getByLabel("Rename paper");
@@ -154,4 +154,83 @@ test("new projects are named in the list, without a separate Create form", async
   await input.press("Enter");
   await expect(page.getByRole("button", { name: /References 1/ })).toBeVisible();
   await expect(button("Rename board")).toHaveText("Untitled");
+});
+
+test("papers use inline list naming with safe click-away, cancel and membership", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  const input = page.getByLabel("New board name", { exact: true });
+  const rail = page.getByLabel("Workspace sidebar");
+  const project = page.getByLabel("Project name", { exact: true });
+
+  await button("Toggle sidebar").click();
+  await button("New file").click();
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue("Untitled 2");
+  expect(await input.evaluate((el) => el.closest("form"))).toBeNull();
+  await expect(input).toHaveCSS("box-shadow", "none");
+  await expect(button("Create")).toHaveCount(0);
+  await expect(rail.getByRole("heading", { name: "Today" })).toHaveCount(1);
+  await input.fill("Storyboard");
+  await input.press("Enter");
+  await expect(button("Rename board")).toHaveText("Storyboard");
+
+  // Click-away saves the paper but leaves the selected existing board active.
+  await button("New file").click();
+  await input.fill("Draft notes");
+  await button("Untitled").click();
+  await expect(button("Rename board")).toHaveText("Untitled");
+  await expect(button("Draft notes")).toBeVisible();
+  await page.reload();
+  await expect(button("Rename board")).toHaveText("Untitled");
+  await button("Toggle sidebar").click();
+  await expect(button("Draft notes")).toBeVisible();
+
+  await button("Create board").click();
+  await input.fill("Discarded paper");
+  await input.press("Escape");
+  await expect(input).toHaveCount(0);
+  await expect(button("Discarded paper")).toHaveCount(0);
+
+  await button("New project").click();
+  await project.fill("Illustration");
+  await project.press("Enter");
+  await button("New paper in Illustration").click();
+  await expect(input).toHaveValue("Untitled");
+  await input.fill("Portrait");
+  await input.press("Enter");
+  await expect(button("Rename board")).toHaveText("Portrait");
+  await expect(button("Illustration 1")).toBeVisible();
+
+  // Blank click-away saves the unique default in its project, not as a loose board.
+  await button("New paper in Illustration").click();
+  await input.fill("");
+  await button("Untitled").click();
+  await expect(button("Rename board")).toHaveText("Untitled");
+  await expect(button("Illustration 2")).toBeVisible();
+  await button("New paper in Illustration").click();
+  await expect(input).toHaveValue("Untitled 2");
+  await input.press("Escape");
+  await expect(button("Illustration 2")).toBeVisible();
+
+  // User-chosen duplicate names are still separate, ID-based papers.
+  await button("New paper in Illustration").click();
+  await input.fill("Portrait");
+  await input.press("Enter");
+  await expect(button("Illustration 3")).toBeVisible();
+  await expect(button("Portrait")).toHaveCount(2);
+
+  await page.setViewportSize({ width: 390, height: 800 });
+  await button("New paper in Illustration").click();
+  await expect(input).toBeFocused();
+  await expect(input).toHaveCSS("box-shadow", "none");
+  expect(await input.evaluate((el) => {
+    const row = el.closest("[data-organize]")!;
+    return row.scrollWidth <= row.clientWidth + 1;
+  })).toBe(true);
+  await input.press("Escape");
+  await expect(input).toHaveCount(0);
 });

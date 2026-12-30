@@ -32,6 +32,7 @@ import s from "./Board.module.css";
 type Props = { e: Editor };
 type Details = { project?: string; labelColor?: string; name?: string };
 type Row = Details & { name: string; id: string; updated: number };
+type PaperDraft = { project: string; name: string };
 function bucket(t: number) {
   if (!t) return "Earlier";
   const d = new Date(),
@@ -81,9 +82,7 @@ export function BoardName({ e }: Props) {
 export function WorkspaceSidebar({ e }: Props) {
   const [rows, setRows] = useState<Row[]>([]),
     [query, filter] = useState(""),
-    [mode, setMode] = useState<"browse" | "search" | "new" | "manage">(
-      "browse",
-    ),
+    [mode, setMode] = useState<"browse" | "search" | "manage">("browse"),
     [collapsed, fold] = useState(false);
   const [busy, markBusy] = useState(false);
   const [opened] = useState(() => Date.now());
@@ -96,6 +95,16 @@ export function WorkspaceSidebar({ e }: Props) {
   const folderVersion = useRef(0);
   const projectInput = useRef<HTMLInputElement>(null);
   const paperInput = useRef<HTMLInputElement>(null);
+  const [paperDraft, setPaperDraft] = useState<PaperDraft | null>(null);
+  const paperDraftRef = useRef<PaperDraft | null>(null);
+  const paperSubmitting = useRef(false);
+  function updatePaperDraft(draft: PaperDraft | null) {
+    paperDraftRef.current = draft;
+    setPaperDraft(draft);
+  }
+  function cancelPaper() {
+    if (!paperSubmitting.current) updatePaperDraft(null);
+  }
   function beginProject(board = "") {
     if (submitting.current) return;
     if (creating) {
@@ -142,19 +151,11 @@ export function WorkspaceSidebar({ e }: Props) {
     hide((prev) => prev.filter((f) => f !== project));
     if (selected) await change(selected, { project });
   }
-  function submitEnter(ev: React.KeyboardEvent<HTMLInputElement>) {
-    if (ev.key === "Enter" && !ev.nativeEvent.isComposing) {
-      ev.preventDefault();
-      ev.stopPropagation();
-      if (!ev.repeat) ev.currentTarget.form?.requestSubmit();
-    }
-  }
   const [folders, setFolders] = useState<string[]>([]);
   const [hidden, hide] = useState<string[]>([]);
   const [editing, edit] = useState("");
   const [options, show] = useState("");
   const [creating, create] = useState("");
-  const [target, setTarget] = useState("");
   const timer = useRef<number | undefined>(undefined);
   const [revision, refresh] = useState(0);
   const sync = e.state.sync;
@@ -230,7 +231,7 @@ export function WorkspaceSidebar({ e }: Props) {
     closeSmall();
     e.menu(k);
   }
-  async function switchTo(key?: string, title?: string) {
+  async function switchTo(key: string) {
     if (busy || !e.ready) return;
     if (key === id) {
       closeSmall();
@@ -246,9 +247,8 @@ export function WorkspaceSidebar({ e }: Props) {
         );
         return;
       }
-      const board = key ? await e.repo.getBoard(key) : newBoard(title);
+      const board = await e.repo.getBoard(key);
       if (!board) throw Error("Board unavailable");
-      if (!key && target) board.project = target;
       await e.open(board);
       await e.flush();
       setMode("browse");
@@ -262,16 +262,88 @@ export function WorkspaceSidebar({ e }: Props) {
     }
   }
   const make = (project = "") => {
+    if (paperSubmitting.current || submitting.current || busy || !e.ready)
+      return;
+    if (paperDraftRef.current) {
+      paperInput.current?.focus();
+      return;
+    }
+    const used = new Set(
+      all
+        .filter((b) => (b.project || "") === project)
+        .map((b) => b.name.toLowerCase()),
+    );
+    let paper = "Untitled";
+    for (let i = 2; used.has(paper.toLowerCase()); i++) paper = "Untitled " + i;
     show("");
     create("");
     setPalette("");
     report("");
-    setTarget(project);
-    requestAnimationFrame(() => paperInput.current?.focus());
+    updatePaperDraft({ project, name: paper });
     hide((h) => h.filter((x) => x !== project));
-    setMode("new");
+    setMode("browse");
+    filter("");
     fold(false);
   };
+  async function finishPaper(value: string, activate: boolean) {
+    const draft = paperDraftRef.current;
+    if (!draft || paperSubmitting.current || !e.ready || (activate && busy))
+      return;
+    const title = value.trim() || (activate ? "" : draft.name);
+    if (!title) {
+      e.message("Enter a paper name.");
+      return;
+    }
+    paperSubmitting.current = true;
+    if (activate) markBusy(true);
+    const repo = e.repo;
+    let saved = false;
+    try {
+      await e.flush();
+      if (e.repo !== repo) return;
+      if (e.failed || repo.volatile) {
+        e.message(
+          "Save a backup before creating a paper. This board has unsaved changes.",
+        );
+        return;
+      }
+      const board = newBoard(title);
+      if (draft.project) board.project = draft.project;
+      // Without a session, the repo saves this paper without changing the
+      // active board. CloudRepository also queues its normal sync.
+      await repo.saveBoard(board);
+      saved = true;
+      if (e.repo !== repo) return;
+      updatePaperDraft(null);
+      setRows((prev) => [
+        {
+          id: board.id,
+          name: board.name,
+          project: board.project,
+          updated: Date.now(),
+        },
+        ...prev,
+      ]);
+      refresh((v) => v + 1);
+      if (activate) {
+        await e.open(board);
+        await e.flush();
+        setMode("browse");
+        filter("");
+        fold(false);
+        closeSmall();
+      }
+    } catch {
+      e.message(
+        saved
+          ? "Paper saved, but it could not be opened."
+          : "Could not create this paper. Try again.",
+      );
+    } finally {
+      paperSubmitting.current = false;
+      if (activate) markBusy(false);
+    }
+  }
   async function change(row: Row, details: Details) {
     if (busy || !e.ready) return;
     markBusy(true);
@@ -474,37 +546,37 @@ export function WorkspaceSidebar({ e }: Props) {
       </div>
     );
   }
-  const paperForm = (
-    <form
-      key={target}
-      className={s.newFile}
-      onSubmit={(ev) => {
-        ev.preventDefault();
-        const val = String(new FormData(ev.currentTarget).get("name")).trim();
-        if (val) void switchTo(undefined, val);
-      }}
-    >
-      <input
-        ref={paperInput}
-        onKeyDown={submitEnter}
-        name="name"
-        aria-label="New board name"
-        placeholder={target ? "Paper name" : "Board name"}
-        autoFocus
-        required
-        maxLength={150}
-      />
-      <button className={s.blue} type="submit">
-        Create
+  const paperRow = paperDraft && (
+    <div className={s.fileLine} data-active="true" data-organize="">
+      <div className={s.projectNameDraft}>
+        <FileText />
+        <input
+          autoFocus
+          maxLength={150}
+          name="name"
+          ref={paperInput}
+          aria-label="New board name"
+          defaultValue={paperDraft.name}
+          onFocus={(ev) => ev.currentTarget.select()}
+          onKeyDown={(ev) => {
+            if (ev.nativeEvent.isComposing) return;
+            if (ev.key === "Enter") {
+              ev.preventDefault();
+              ev.stopPropagation();
+              if (!ev.repeat) void finishPaper(ev.currentTarget.value, true);
+            } else if (ev.key === "Escape") {
+              ev.preventDefault();
+              ev.stopPropagation();
+              cancelPaper();
+            }
+          }}
+          onBlur={(ev) => void finishPaper(ev.currentTarget.value, false)}
+        />
+      </div>
+      <button type="button" aria-label="New paper options" disabled>
+        <Ellipsis />
       </button>
-      <button
-        type="button"
-        aria-label="Cancel new board"
-        onClick={() => setMode("browse")}
-      >
-        <X />
-      </button>
-    </form>
+    </div>
   );
   const loose = items.filter((b) => !b.project);
   return (
@@ -522,6 +594,11 @@ export function WorkspaceSidebar({ e }: Props) {
         animate={{ x: 0, opacity: 1 }}
         transition={{ duration: e.reduce ? 0 : 0.16, ease: "easeOut" }}
         onKeyDown={(ev) => {
+          if (ev.key === "Escape" && paperDraftRef.current) {
+            ev.stopPropagation();
+            cancelPaper();
+            return;
+          }
           if (ev.key === "Escape" && (creating || options || palette)) {
             setPalette("");
             report("");
@@ -606,7 +683,6 @@ export function WorkspaceSidebar({ e }: Props) {
             <SquarePen />
             New file
           </button>
-          {mode === "new" && !target && paperForm}
           <button
             aria-expanded={mode === "manage"}
             onClick={() => setMode(mode === "manage" ? "browse" : "manage")}
@@ -815,8 +891,8 @@ export function WorkspaceSidebar({ e }: Props) {
                     )}
                     {expanded && (
                       <div className={s.members}>
-                        {mode === "new" && target === f ? (
-                          paperForm
+                        {paperDraft?.project === f ? (
+                          paperRow
                         ) : !members.length && mode !== "search" ? (
                           <button onClick={() => make(f)}>
                             <Plus />
@@ -829,10 +905,19 @@ export function WorkspaceSidebar({ e }: Props) {
                   </div>
                 );
               })}
+              {paperDraft && !paperDraft.project && (
+                <div>
+                  <h3>Today</h3>
+                  {paperRow}
+                </div>
+              )}
               {loose.map((b, i) => (
                 <div key={b.id}>
-                  {(!i ||
-                    bucket(loose[i - 1].updated) !== bucket(b.updated)) && (
+                  {(i
+                    ? bucket(loose[i - 1].updated) !== bucket(b.updated)
+                    : !paperDraft ||
+                      !!paperDraft.project ||
+                      bucket(b.updated) !== "Today") && (
                     <h3>{bucket(b.updated)}</h3>
                   )}
                   {row(b)}

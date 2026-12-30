@@ -333,7 +333,7 @@ test("workspace changes files, keeps local drawings aligned, and hides extra con
   await expect(sidebar).toBeVisible();
   await btn(p, "New file").click();
   await p.getByLabel("New board name").fill("Character Design");
-  await btn(p, "Create").click();
+  await p.getByLabel("New board name").press("Enter");
   await expect(btn(p, "Rename board")).toHaveText("Character Design");
   await btn(p, "Search…").click();
   await p.getByRole("searchbox").fill("dahl");
