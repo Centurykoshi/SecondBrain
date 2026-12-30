@@ -1720,6 +1720,22 @@
   font-size: 13px;
   height: 32px;
 }
+/* A linked paper is a secondary Action, not a permanent extra row. */
+.portalActionsHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+.board .popover .portalActionsHeader button {
+  width: auto;
+  min-width: 0;
+  height: 28px;
+  padding: 0 7px;
+  font-size: 12px;
+  color: var(--muted);
+  justify-content: center;
+}
 .popover .actionHint {
   margin: 4px 8px 8px;
   line-height: 1.5;

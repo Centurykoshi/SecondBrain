@@ -39,6 +39,16 @@ test("create actual linked paper, open it, restore view and handle missing targe
       p.evaluate(() => window.paperboard.shapes.filter((s) => s.portal).length),
     )
     .toBe(1);
+  // Both visual edit actions must describe actual default keyboard behavior.
+  const edit = btn("Edit selected text");
+  await expect(edit).toHaveAttribute("title", "Edit selected text");
+  await expect(edit).not.toContainText("Enter");
+  await btn("Actions").click();
+  await expect(edit).toHaveAttribute("title", "Edit selected text");
+  await expect(edit).not.toContainText("Enter");
+  await edit.click();
+  await expect(p.getByRole("textbox", { name: "Edit text", exact: true })).toBeVisible();
+  await p.keyboard.press("Escape");
   await p.waitForTimeout(200);
   await p.screenshot({ path: "evidence/paper-portal-card.png" });
   const target = await p.evaluate(() => {
@@ -234,6 +244,7 @@ test("Portal actions are configurable and preserve explicit Enter, native text a
   // A custom Open linked paper binding replaces the contextual default.
   // Enter retains the existing edit-text command on this selected note.
   await p.mouse.click(card.x, card.y);
+  await expect(btn("Edit selected text")).toHaveAttribute("title", "Edit selected text (Enter)");
   await p.keyboard.press("Enter");
   expect(await p.evaluate(() => window.paperboard.pid)).toBe(origin);
   await expect(p.getByRole("textbox", { name: "Edit text", exact: true })).toBeVisible();
@@ -259,6 +270,20 @@ test("Portal actions are configurable and preserve explicit Enter, native text a
   await p.keyboard.press("Enter");
   expect(await p.evaluate(() => window.paperboard.pid)).toBe(origin);
   expect(await p.evaluate(() => window.paperboard.state.tool)).toBe("draw");
+  if (await btn("Menu").getAttribute("aria-expanded") !== "true")
+    await btn("Menu").click();
+  await btn("Keyboard shortcuts").click();
+  await p.getByRole("searchbox").fill("Edit selected text");
+  await btn("Change Edit selected text shortcut").click();
+  await p.keyboard.press("F2");
+  await expect(btn("Change Edit selected text shortcut")).toContainText("F2");
+  await btn("Close shortcuts").click();
+  await btn("select").click();
+  await p.mouse.click(card.x, card.y);
+  await expect(btn("Edit selected text")).toHaveAttribute("title", "Edit selected text (F2)");
+  await p.keyboard.press("F2");
+  await expect(p.getByRole("textbox", { name: "Edit text", exact: true })).toBeVisible();
+  await p.keyboard.press("Escape");
 });
 
 

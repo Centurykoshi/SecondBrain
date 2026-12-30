@@ -55,6 +55,28 @@ import { PaperTrail } from "./PaperTrail";
 import { PhotoFields, PhotographInspector } from "./PhotoInspector";
 import { PortalPanel } from "./PortalPanel";
 type Props = { e: Editor };
+// A selected linked paper uses contextual Enter to navigate unless the user
+// explicitly assigned or cleared that action. The real Edit button remains.
+function EditTextAction({ e }: Props) {
+  if (!e.canEditSelectedText) return null;
+  const key = e.shortcut("editText");
+  const contextualPortalEnter =
+    key === "Enter" && e.selected.length === 1 && !!e.selected[0].portal &&
+    e.shortcuts.followPortal === undefined &&
+    !Object.values(e.shortcuts).includes("Enter");
+  const hint = contextualPortalEnter ? "" : key;
+  return (
+    <button
+      aria-label="Edit selected text"
+      className={s.editTextAction}
+      title={hint ? "Edit selected text (" + hint + ")" : "Edit selected text"}
+      onClick={() => e.editSelectedText()}
+    >
+      <FilePenLine aria-hidden="true" />
+      <span>Edit text</span>{hint && <small>{hint}</small>}
+    </button>
+  );
+}
 function Toggle({
   label,
   value,
@@ -241,17 +263,7 @@ function Styles({ e }: Props) {
       ) : (
         <>
           <h3>{title}</h3>
-          {e.canEditSelectedText && (
-            <button
-              aria-label="Edit selected text"
-              className={s.editTextAction}
-              title={e.hint("editText", "Edit selected text")}
-              onClick={() => e.editSelectedText()}
-            >
-              <FilePenLine aria-hidden="true" />
-              <span>Edit text</span><small>{e.shortcut("editText")}</small>
-            </button>
-          )}
+          <EditTextAction e={e} />
           <div className={s.styleLabel}>Color</div>
           <div className={s.grid} role="group" aria-label="Color palette">
             {colors.map((color, i) => {
@@ -1069,13 +1081,15 @@ function Actions({ e }: Props) {
   ];
   return (
     <>
-      <h3>Actions</h3>
-      <button
-        title={e.hint("paperPortal", "Link a paper")}
-        onClick={() => e.menu("paperPortal")}
-      >
-        Link a paper
-      </button>
+      <div className={s.portalActionsHeader}>
+        <h3>Actions</h3>
+        <button
+          title={e.hint("paperPortal", "Link a paper")}
+          onClick={() => e.menu("paperPortal")}
+        >
+          Link a paper
+        </button>
+      </div>
       {selected.length === 1 && selected[0].portal && (
         <button
           title={e.hint("followPortal", "Open linked paper")}
@@ -1111,17 +1125,7 @@ function Actions({ e }: Props) {
       >
         Select all<small>{e.shortcut("selectAll")}</small>
       </button>
-      {e.canEditSelectedText && (
-        <button
-          aria-label="Edit selected text"
-          className={s.editTextAction}
-          title={e.hint("editText", "Edit selected text")}
-          onClick={() => e.editSelectedText()}
-        >
-          <FilePenLine aria-hidden="true" />
-          <span>Edit text</span><small>{e.shortcut("editText")}</small>
-        </button>
-      )}
+      <EditTextAction e={e} />
       {!selected.length ? (
         <p className={s.actionHint}>Select an object to arrange or edit it.</p>
       ) : (
