@@ -1737,3 +1737,20 @@
     max-height: calc(100dvh - 210px - env(safe-area-inset-bottom, 0px));
   }
 }
+
+/* Compact explicit edit action; keyboard hint uses the existing quiet chrome. */
+.board :is(.panel, .popover) .editTextAction {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  justify-content: flex-start;
+  gap: 7px;
+  padding: 0 8px;
+  height: 32px;
+  font-size: 13px;
+}
+.editTextAction small {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--muted);
+}

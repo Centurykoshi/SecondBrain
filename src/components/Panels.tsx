@@ -202,6 +202,17 @@ function Styles({ e }: Props) {
       ) : (
         <>
           <h3>{title}</h3>
+          {e.canEditSelectedText && (
+            <button
+              aria-label="Edit selected text"
+              className={s.editTextAction}
+              title={e.hint("editText", "Edit selected text")}
+              onClick={() => e.editSelectedText()}
+            >
+              <FilePenLine aria-hidden="true" />
+              <span>Edit text</span><small>{e.shortcut("editText")}</small>
+            </button>
+          )}
           <div className={s.styleLabel}>Color</div>
           <div className={s.grid} role="group" aria-label="Color palette">
             {colors.map((color, i) => {
@@ -415,18 +426,33 @@ function Styles({ e }: Props) {
 }
 export function TextEdit({ e, shape }: { e: Editor; shape: Shape }) {
   const ref = useRef<HTMLTextAreaElement>(null),
-    done = useRef(false);
+    done = useRef(false),
+    restoreFocus = useRef(false);
+  const append = !!e.state.editAppend;
   useEffect(() => {
-    ref.current?.focus();
-    ref.current?.select();
-  }, []);
+    const input = ref.current;
+    if (!input) return;
+    input.focus({ preventScroll: true });
+    if (append) input.setSelectionRange(input.value.length, input.value.length);
+    else input.select();
+    // System dictation overlays may temporarily move focus out of the browser.
+    // Keep the active draft and caret instead of committing it on window blur.
+    const focus = () => {
+      if (!restoreFocus.current || done.current) return;
+      restoreFocus.current = false;
+      if (document.activeElement === document.body || document.activeElement === input)
+        input.focus({ preventScroll: true });
+    };
+    window.addEventListener("focus", focus);
+    return () => window.removeEventListener("focus", focus);
+  }, [append]);
   const z = e.cam.zoom,
     p = screen(e.cam, shape),
     { pad, n, h } = layout(e.canvas.getContext("2d")!, shape);
   function end(cancel = false) {
-    if (!done.current) {
+    if (!done.current && ref.current) {
       done.current = true;
-      e.finishText(shape, ref.current!.value, cancel);
+      e.finishText(shape, ref.current.value, cancel);
     }
   }
   return (
@@ -436,7 +462,19 @@ export function TextEdit({ e, shape }: { e: Editor; shape: Shape }) {
       aria-label="Edit text"
       maxLength={200000}
       defaultValue={shape.text}
-      onBlur={() => end()}
+      onBlur={(ev) => {
+        if (ev.relatedTarget) {
+          end();
+          return;
+        }
+        // A null relatedTarget can mean an OS window lost focus rather than
+        // that the user clicked another canvas/control in this document.
+        queueMicrotask(() => {
+          if (done.current || !ref.current) return;
+          if (!document.hasFocus()) restoreFocus.current = true;
+          else if (document.activeElement !== ref.current) end();
+        });
+      }}
       onInput={(ev) => {
         if (shape.kind === "text") {
           const a = ev.currentTarget;
@@ -445,11 +483,12 @@ export function TextEdit({ e, shape }: { e: Editor; shape: Shape }) {
         }
       }}
       onKeyDown={(ev) => {
-        if (ev.nativeEvent.isComposing) return;
+        if (ev.nativeEvent.isComposing || ev.keyCode === 229) return;
         if (
           ev.key === "Escape" ||
           (ev.key === "Enter" && (ev.metaKey || ev.ctrlKey))
         ) {
+          ev.preventDefault();
           ev.stopPropagation();
           end(ev.key === "Escape");
         }
@@ -474,6 +513,7 @@ export function TextEdit({ e, shape }: { e: Editor; shape: Shape }) {
         textDecoration: shape.underline ? "underline" : "none",
         transform: "rotate(" + shape.rotation + "rad)",
         background: shape.kind === "note" ? shape.paper : "transparent",
+        overflowY: shape.kind === "note" ? "auto" : "hidden",
       }}
     />
   );
@@ -1007,6 +1047,17 @@ function Actions({ e }: Props) {
       >
         Select all<small>{e.shortcut("selectAll")}</small>
       </button>
+      {e.canEditSelectedText && (
+        <button
+          aria-label="Edit selected text"
+          className={s.editTextAction}
+          title={e.hint("editText", "Edit selected text")}
+          onClick={() => e.editSelectedText()}
+        >
+          <FilePenLine aria-hidden="true" />
+          <span>Edit text</span><small>{e.shortcut("editText")}</small>
+        </button>
+      )}
       {!selected.length ? (
         <p className={s.actionHint}>Select an object to arrange or edit it.</p>
       ) : (

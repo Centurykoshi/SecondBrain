@@ -20,6 +20,7 @@ const available = [
   "Space",
   "Backspace",
   "Delete",
+  "Enter",
   ..."-=[]\\;',./`",
   ...Array.from({ length: 12 }, (_, i) => "F" + (i + 1)),
 ];
@@ -207,7 +208,7 @@ export function ShortcutDialog({ e }: { e: Editor }) {
         if (
           !record ||
           ev.key === "Tab" ||
-          ev.key === "Enter" ||
+          (ev.key === "Enter" && !(ev.target instanceof HTMLButtonElement && ev.target.hasAttribute("data-recording"))) ||
           ev.target instanceof HTMLSelectElement ||
           ev.nativeEvent.isComposing
         )

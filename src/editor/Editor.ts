@@ -453,6 +453,9 @@ export class Editor extends View {
       )
         return;
     }
+    // Enter (or its user-assigned shortcut) is contextual: only a selected
+    // editable text/note on the focused canvas. Native inputs retain Enter.
+    if (id === "editText" && (ev.target !== this.top || this.state.popup || !this.canEditSelectedText)) return;
     ev.preventDefault();
     if (ev.repeat && !["zoomIn", "zoomOut", "undo", "redo"].includes(id))
       return;
@@ -469,6 +472,9 @@ export class Editor extends View {
       case "selectAll":
         this.tool("select");
         this.select(this.shapes.map((s) => s.id));
+        break;
+      case "editText":
+        this.editSelectedText();
         break;
       case "duplicate":
         this.duplicate();
@@ -563,14 +569,24 @@ export class Editor extends View {
       },
     );
   }
-  edit(s: Shape) {
+  get canEditSelectedText() {
+    const s = this.selected[0];
+    return this.ready && !this.busy && !this.state.edit && this.ids.size === 1 && !!s && !s.locked && isText(s);
+  }
+  editSelectedText() {
+    if (!this.canEditSelectedText) return;
+    // The explicit edit action appends naturally; double-click keeps its
+    // existing select-all behavior for replacing the whole text.
+    this.edit(this.selected[0], true);
+  }
+  edit(s: Shape, append = false) {
     this.tool("select");
     this.select([s.id]);
-    this.ui.setState({ edit: s });
+    this.ui.setState({ edit: s, editAppend: append });
     this.invalidate();
   }
   finishText(s: Shape, text: string, cancel = false) {
-    this.ui.setState({ edit: undefined });
+    this.ui.setState({ edit: undefined, editAppend: false });
     if (!cancel && (s.kind === "note" || text.trim())) {
       let row = { ...s, text };
       if (s.kind === "text")

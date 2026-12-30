@@ -128,3 +128,11 @@ test("primary modifier follows the labeled Apple or non-Apple keyboard", () => {
   expect(chord({ ...f, ctrlKey: true }, true)).toBe("");
   expect(chord({ ...f, ctrlKey: true, metaKey: true }, true)).toBe("");
 });
+
+test("selected text Edit uses a configurable Enter binding and round-trips overrides", () => {
+  const ev = { metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, key: "Enter", code: "Enter" };
+  expect(chord(ev)).toBe("Enter");
+  expect(resolve({}, "Enter")?.[0]).toBe("editText");
+  expect(readBindings(JSON.stringify({ editText: "F2" })).editText).toBe("F2");
+  expect(readBindings(JSON.stringify({ editText: "Enter" })).editText).toBe("Enter");
+});

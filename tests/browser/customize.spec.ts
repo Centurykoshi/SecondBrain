@@ -364,3 +364,114 @@ test("Apple modifier emulation opens Find with Command not the secondary Ctrl", 
     "⌘ + F",
   );
 });
+
+test("selected text edit uses a native textarea for system typing, pasting, composition and focus", async ({ page: p, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await ready(p);
+  const input = p.getByRole("textbox", { name: "Edit text", exact: true });
+  const edit = button(p, "Edit selected text");
+  const paste = async (text: string) => {
+    await p.evaluate(text => navigator.clipboard.writeText(text), text);
+    await p.keyboard.press("Control+v");
+  };
+  await button(p, "note").click();
+  await p.mouse.click(680, 300);
+  await input.fill("Plan");
+  await p.mouse.click(230, 110);
+  await p.waitForFunction(() => window.paperboard.shapes.length === 1);
+  await p.mouse.click(680, 300);
+  await p.evaluate(() => window.paperboard.styleChange({ bold: true, italic: true, underline: true }));
+  const prior = await p.evaluate(() => window.paperboard.shapes[0]);
+  await expect(edit).toBeVisible();
+  await p.keyboard.press("Enter");
+  await expect(input).toBeFocused();
+  expect(await input.evaluate(el => [(el as HTMLTextAreaElement).selectionStart, (el as HTMLTextAreaElement).selectionEnd])).toEqual([4, 4]);
+  await paste(" — dictated line\nsecond line");
+  await p.keyboard.insertText(" 日本語");
+  await expect(input).toHaveValue("Plan — dictated line\nsecond line 日本語");
+  await input.dispatchEvent("keydown", { key: "Enter", isComposing: true });
+  await expect(input).toBeFocused();
+  expect(await p.evaluate(() => window.paperboard.shapes.length)).toBe(1);
+  await p.keyboard.press("Control+Enter");
+  await expect(input).toHaveCount(0);
+  const committed = await p.evaluate(() => window.paperboard.shapes[0]);
+  expect(committed.id).toBe(prior.id);
+  expect(committed.text).toBe("Plan — dictated line\nsecond line 日本語");
+  expect([committed.bold, committed.italic, committed.underline, committed.align]).toEqual([prior.bold, prior.italic, prior.underline, prior.align]);
+
+  // A temporary OS overlay's null-relatedTarget blur is simulated in this
+  // test document. It must retain the live textarea and its caret/draft.
+  await p.mouse.click(680, 300);
+  await edit.click();
+  await expect(input).toBeFocused();
+  await p.evaluate(() => {
+    Object.defineProperty(document, "hasFocus", { configurable: true, value: () => false });
+    (document.activeElement as HTMLElement).blur();
+  });
+  await expect(input).toHaveValue(committed.text!);
+  await p.evaluate(() => {
+    Reflect.deleteProperty(document, "hasFocus");
+    window.dispatchEvent(new Event("focus"));
+  });
+  await expect(input).toBeFocused();
+  await paste("\nRecovered focus");
+  await expect(input).toHaveValue(committed.text + "\nRecovered focus");
+  await p.mouse.click(225, 110);
+  await expect(input).toHaveCount(0);
+  await p.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(input).toHaveCount(0);
+  const full = await p.evaluate(() => window.paperboard.shapes[0].text!);
+  expect(full).toBe(committed.text + "\nRecovered focus");
+
+  // Double-click retains select-all and Undo is the textarea's native undo.
+  await p.mouse.dblclick(680, 300);
+  await expect(input).toBeFocused();
+  expect(await input.evaluate(el => [(el as HTMLTextAreaElement).selectionStart, (el as HTMLTextAreaElement).selectionEnd])).toEqual([0, full.length]);
+  await paste("Replacement");
+  await expect(input).toHaveValue("Replacement");
+  await p.keyboard.press("Control+z");
+  await expect(input).toHaveValue(full);
+  await p.keyboard.press("Escape");
+  expect(await p.evaluate(() => window.paperboard.shapes[0].text)).toBe(full);
+
+  // A non-text rectangle is not silently converted or edited by Enter.
+  await p.keyboard.press("r");
+  await p.mouse.move(300, 450); await p.mouse.down(); await p.mouse.move(430, 550, { steps: 4 }); await p.mouse.up();
+  await p.keyboard.press("Enter");
+  await expect(input).toHaveCount(0);
+  expect(await p.evaluate(() => window.paperboard.shapes[1].kind)).toBe("rectangle");
+
+  // The shortcut is editable, including recording Enter back as its binding.
+  await button(p, "Menu").click();
+  await button(p, "Keyboard shortcuts").click();
+  await p.getByRole("searchbox", { name: "Search shortcuts" }).fill("Edit selected text");
+  const change = button(p, "Change Edit selected text shortcut");
+  await change.click(); await p.keyboard.press("F2"); await expect(change).toContainText("F2");
+  await change.click(); await p.keyboard.press("Enter"); await expect(change).toContainText("Enter");
+  await button(p, "Close shortcuts").click();
+  await p.evaluate(() => window.paperboard.flush());
+  await p.reload();
+  await p.waitForFunction(() => window.paperboard?.ready && window.paperboard.shapes.length === 2);
+  expect(await p.evaluate(() => window.paperboard.shapes[0].text)).toBe(full);
+});
+
+test("mobile Actions opens a real text input and appends a native clipboard paste", async ({ page: p, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await p.setViewportSize({ width: 390, height: 844 });
+  await ready(p);
+  const input = p.getByRole("textbox", { name: "Edit text", exact: true });
+  await button(p, "note").click();
+  await p.mouse.click(190, 330);
+  await input.fill("Mobile note");
+  await p.mouse.click(55, 100);
+  await p.mouse.click(190, 330);
+  await button(p, "Actions").click();
+  await button(p, "Edit selected text").click();
+  await expect(input).toBeFocused();
+  await p.evaluate(() => navigator.clipboard.writeText(" dictated"));
+  await p.keyboard.press("Control+v");
+  await expect(input).toHaveValue("Mobile note dictated");
+  await p.mouse.click(55, 100);
+  await expect(input).toHaveCount(0);
+  expect(await p.evaluate(() => window.paperboard.shapes.map(s => s.text))).toEqual(["Mobile note dictated"]);
+});

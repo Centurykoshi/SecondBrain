@@ -32,6 +32,7 @@ export const groups = {
     ["undo", "Undo", "Mod+Z"],
     ["redo", "Redo", "Mod+Shift+Z", "Mod+Y"],
     ["selectAll", "Select all", "Mod+A"],
+    ["editText", "Edit selected text", "Enter"],
     ["duplicate", "Duplicate", "Mod+D"],
     ["delete", "Delete", "Delete", "Backspace"],
     ["group", "Group", "Mod+G"],
@@ -128,7 +129,7 @@ export function chord(ev: KeyEvent, mac?: boolean) {
   else if (shifted) key = unshifted[key];
   else if (ev.shiftKey && /^Digit[12]$/.test(ev.code)) key = ev.code.slice(5);
   if (key.length === 1) key = key.toUpperCase();
-  else if (!/^(Space|Backspace|Delete|F([1-9]|1[0-9]|2[0-4]))$/.test(key))
+  else if (!/^(Space|Backspace|Delete|Enter|F([1-9]|1[0-9]|2[0-4]))$/.test(key))
     return "";
   return (
     (mod ? "Mod+" : "") +
@@ -157,7 +158,7 @@ export function readBindings(saved: string | null): Bindings {
         typeof value === "string" &&
         !reserved(value) &&
         (value === "" ||
-          /^(Mod\+)?(Alt\+)?(Shift\+)?(Space|Backspace|Delete|F([1-9]|1[0-9]|2[0-4])|[^+\s])$/u.test(
+          /^(Mod\+)?(Alt\+)?(Shift\+)?(Space|Backspace|Delete|Enter|F([1-9]|1[0-9]|2[0-4])|[^+\s])$/u.test(
             value,
           ))
       )
