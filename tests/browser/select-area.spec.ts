@@ -17,13 +17,19 @@ test("Select arrow blank marquee is native input with no empty object; paste, ed
   await ready(p);
   const input = area(p);
   await expect(button(p, "select")).toHaveAttribute("aria-pressed", "true");
+  const clip = { x: 410, y: 200, width: 350, height: 230 };
+  const before = await p.screenshot({ clip });
   await p.mouse.move(420, 210); await p.mouse.down(); await p.mouse.move(750, 420, { steps: 6 });
   await expect(input).toHaveCount(0);
   expect(await p.evaluate(() => window.paperboard.shapes.length)).toBe(0);
+  expect(await p.screenshot({ clip })).not.toEqual(before);
   await p.mouse.up();
   await expect(input).toBeFocused();
   await expect(button(p, "select")).toHaveAttribute("aria-pressed", "true");
-  await expect(input).toHaveCSS("outline-style", "solid");
+  await expect(input).toHaveCSS("outline-style", "none");
+  await expect(input).toHaveCSS("opacity", "0");
+  await expect(input).toHaveCSS("pointer-events", "none");
+  expect(await p.screenshot({ clip })).toEqual(before);
   await expect(p.getByLabel("Styles panel")).toHaveCount(0);
   expect(await p.evaluate(() => window.paperboard.ids.size)).toBe(0);
   expect((await input.boundingBox())?.width).toBeCloseTo(330, 0);
@@ -33,6 +39,10 @@ test("Select arrow blank marquee is native input with no empty object; paste, ed
   await p.keyboard.press("Control+v");
   await p.keyboard.insertText("!");
   await expect(input).toHaveValue(text + "!");
+  await expect(input).toHaveCSS("opacity", "1");
+  await expect(input).toHaveCSS("outline-style", "none");
+  await expect(input).toHaveCSS("border-top-width", "0px");
+  await expect(input).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
   await input.dispatchEvent("keydown", { key: "Enter", isComposing: true });
   await expect(input).toBeFocused();
   expect(await p.evaluate(() => window.paperboard.shapes.length)).toBe(0);
@@ -154,6 +164,7 @@ test("zoomed touch blank marquee uses world dimensions and still supports cancel
   await cdp.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[{x:310,y:420}]});
   await cdp.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
   await expect(area(p)).toBeFocused();
+  await expect(area(p)).toHaveCSS("opacity", "0");
   expect((await area(p).boundingBox())?.width).toBeCloseTo(250,0);
   await p.keyboard.insertText("Touch area");
   await p.keyboard.press("Control+Enter");
@@ -162,4 +173,89 @@ test("zoomed touch blank marquee uses world dimensions and still supports cancel
   await expect(p.getByRole("textbox",{name:"Edit text",exact:true})).toBeFocused();
   await p.keyboard.press("Escape");
   expect(await p.evaluate(()=>window.paperboard.shapes.length)).toBe(1);
+});
+
+
+test("hidden empty region yields to canvas commands, pointer/wheel actions and IME", async ({ page: p }) => {
+  await ready(p);
+  const input = area(p);
+  const arm = async () => {
+    await p.keyboard.press("v");
+    await drag(p,[800,200],[1030,400]);
+    await expect(input).toBeFocused();
+    await expect(input).toHaveCSS("opacity","0");
+    expect(await p.evaluate(()=>window.paperboard.ids.size)).toBe(0);
+  };
+  await arm();
+  await p.keyboard.press("d");
+  await expect(input).toHaveCount(0);
+  await expect(button(p,"draw")).toHaveAttribute("aria-pressed","true");
+  await arm();
+  await p.keyboard.press("Control+f");
+  await expect(input).toHaveCount(0);
+  await expect(p.getByRole("dialog",{name:"Find anything"})).toBeVisible();
+  await p.keyboard.press("Escape");
+
+  // Custom physical shortcuts retain the same priority, without assuming
+  // which characters happen to be assigned on the user's keyboard.
+  await p.evaluate(()=>window.paperboard.updateBindings({draw:"Q"}));
+  await arm();
+  await p.keyboard.press("q");
+  await expect(input).toHaveCount(0);
+  await expect(button(p,"draw")).toHaveAttribute("aria-pressed","true");
+  await p.evaluate(()=>window.paperboard.updateBindings({}));
+
+  await p.keyboard.press("r");
+  await drag(p,[300,450],[430,530]);
+  expect(await p.evaluate(()=>window.paperboard.shapes.length)).toBe(1);
+  await arm();
+  await p.keyboard.press("Control+z");
+  await expect(input).toHaveCount(0);
+  expect(await p.evaluate(()=>window.paperboard.shapes.length)).toBe(0);
+
+  await arm();
+  await p.mouse.click(900,250); // Inside invisible destination hits normal canvas.
+  await expect(input).toHaveCount(0);
+  await arm();
+  await button(p,"Toggle sidebar").click();
+  await expect(input).toHaveCount(0);
+  await expect(button(p,"Toggle sidebar")).toHaveAttribute("aria-expanded","true");
+  await button(p,"Toggle sidebar").click();
+  await arm();
+  const zoom = await p.evaluate(()=>window.paperboard.cam.zoom);
+  await p.mouse.move(900,250);
+  await p.mouse.wheel(0,-200);
+  await expect(input).toHaveCount(0);
+  await p.waitForFunction(z=>window.paperboard.cam.zoom!==z,zoom);
+  await p.keyboard.press("0");
+  await arm();
+  await p.keyboard.down("Space");
+  await expect(input).toHaveCount(0);
+  const camera = await p.evaluate(()=>({...window.paperboard.cam}));
+  await drag(p,[500,450],[560,490]);
+  await p.keyboard.up("Space");
+  expect(await p.evaluate(()=>window.paperboard.cam.x)).not.toBe(camera.x);
+  await p.keyboard.press("0");
+
+  // A real unbound key starts plain text; later assigned letters remain
+  // ordinary text while populated. A vacant region receives IME directly.
+  await arm();
+  await p.keyboard.press("j");
+  await expect(input).toHaveValue("j");
+  await expect(input).toHaveCSS("opacity","1");
+  await p.keyboard.press("d");
+  await expect(input).toHaveValue("jd");
+  await p.keyboard.press("Escape");
+  expect(await p.evaluate(()=>window.paperboard.shapes.length)).toBe(0);
+
+  await arm();
+  await input.dispatchEvent("compositionstart");
+  await input.dispatchEvent("keydown",{key:"d",code:"KeyD",isComposing:false});
+  await expect(input).toBeFocused();
+  await input.dispatchEvent("compositionend");
+  await p.keyboard.insertText("日本語");
+  await expect(input).toHaveValue("日本語");
+  await expect(input).toHaveCSS("opacity","1");
+  await p.keyboard.press("Control+Enter");
+  expect(await p.evaluate(()=>window.paperboard.shapes.map(s=>s.text))).toEqual(["日本語"]);
 });

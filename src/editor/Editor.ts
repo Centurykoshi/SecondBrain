@@ -201,6 +201,9 @@ export class Editor extends View {
         }
       }
     })();
+    // Blank destinations are never pointer targets. Cancel at the next
+    // deliberate pointer action before its normal canvas/tool/board handler.
+    document.addEventListener("pointerdown", () => this.dismissEmptyArea(), { ...opt, capture: true });
     top.addEventListener("pointerdown", this.down, opt);
     top.addEventListener("pointermove", this.move, opt);
     top.addEventListener("pointerup", this.up, opt);
@@ -225,7 +228,7 @@ export class Editor extends View {
       "wheel",
       (ev) => {
         ev.preventDefault();
-        if (this.state.edit) return;
+        if (this.state.edit && !this.dismissEmptyArea()) return;
         const d = ev.deltaMode === 1 ? 16 : 1;
         if (
           ev.ctrlKey ||
@@ -415,6 +418,29 @@ export class Editor extends View {
       )
     );
   }
+  // A blank marquee's native destination is intentionally invisible.
+  // It must not capture a regular canvas command or wheel gesture.
+  private emptyAreaInput(target?: EventTarget | null) {
+    if (!this.state.editArea || !this.state.edit) return false;
+    const input = target === undefined
+      ? this.top?.parentElement?.querySelector("textarea[data-area-input][data-area-pending]")
+      : target;
+    return input instanceof HTMLTextAreaElement &&
+      input.dataset.areaInput === "true" &&
+      input.dataset.areaPending === "true" && !input.value.trim() &&
+      input.dataset.areaComposing !== "true";
+  }
+  private dismissEmptyArea(target?: EventTarget | null) {
+    if (!this.emptyAreaInput(target)) return false;
+    const draft = this.state.edit;
+    if (!draft) return false;
+    this.finishText(draft, "", true);
+    return true;
+  }
+  override tool(tool: Tool) {
+    this.dismissEmptyArea();
+    super.tool(tool);
+  }
   key = (ev: KeyboardEvent) => {
     if (
       ev.defaultPrevented ||
@@ -432,14 +458,23 @@ export class Editor extends View {
       else this.tool("select");
       return;
     }
-    if (this.typing(ev)) return;
+    // A first physical key that matches a canvas shortcut keeps that
+    // shortcut; direct OS insertion, ordinary paste, IME and unbound text
+    // keys still reach the native pending destination. Once text exists,
+    // the normal native editing isolation remains in force.
+    const matchesBlankCommand = this.emptyAreaInput(ev.target) &&
+      !!resolve(this.shortcuts, chord(ev, this.mac));
+    const blankCommand = matchesBlankCommand && this.dismissEmptyArea(ev.target);
+    if (blankCommand) this.top.focus({ preventScroll: true });
+    if (!blankCommand && this.typing(ev)) return;
+    const target = blankCommand ? this.top : ev.target;
     // Bare Enter is assignable, but focused controls must retain their own
     // keyboard activation regardless of which canvas command owns the key.
     if (
       k === "enter" &&
       !ev.ctrlKey && !ev.metaKey && !ev.altKey && !ev.shiftKey &&
-      ev.target instanceof Element &&
-      ev.target.closest("button,a[href],summary,[role=button],[role=link],[role=menuitem],[role=option],[role=tab],[role=checkbox],[role=radio],[role=switch]")
+      target instanceof Element &&
+      target.closest("button,a[href],summary,[role=button],[role=link],[role=menuitem],[role=option],[role=tab],[role=checkbox],[role=radio],[role=switch]")
     )
       return;
     // A portal card has a contextual default Enter action on the canvas.
@@ -448,7 +483,7 @@ export class Editor extends View {
     if (
       k === "enter" &&
       !ev.ctrlKey && !ev.metaKey && !ev.altKey && !ev.shiftKey &&
-      ev.target === this.top && !this.state.popup &&
+      target === this.top && !this.state.popup &&
       this.portalNavigationReady &&
       this.selected.length === 1 && this.selected[0].portal &&
       this.shortcuts.followPortal === undefined &&
@@ -461,8 +496,8 @@ export class Editor extends View {
     }
     if (
       ev.code === "Space" &&
-      ev.target instanceof HTMLButtonElement &&
-      ev.target.matches(":focus-visible")
+      target instanceof HTMLButtonElement &&
+      target.matches(":focus-visible")
     )
       return;
     if (
@@ -493,7 +528,6 @@ export class Editor extends View {
       // Browser Find stays native while the document isn't ready, text is
       // being edited or another action is busy. Only handle workspace keys.
       if (!this.ready || this.state.edit || this.busy) return;
-      const target = ev.target;
       if (
         target instanceof Element &&
         target !== document.body &&
@@ -504,12 +538,12 @@ export class Editor extends View {
     }
     if (id === "paperPortal" && !this.portalNavigationReady) return;
     if (id === "followPortal" &&
-        (!this.portalNavigationReady || ev.target !== this.top || this.state.popup ||
+        (!this.portalNavigationReady || target !== this.top || this.state.popup ||
          this.selected.length !== 1 || !this.selected[0].portal)) return;
     if (id === "returnPortal" && (!this.portalNavigationReady || !this.canReturnPortal || this.state.popup)) return;
     // Enter (or its user-assigned shortcut) is contextual: only a selected
     // editable text/note on the focused canvas. Native inputs retain Enter.
-    if (id === "editText" && (ev.target !== this.top || this.state.popup || !this.canEditSelectedText)) return;
+    if (id === "editText" && (target !== this.top || this.state.popup || !this.canEditSelectedText)) return;
     ev.preventDefault();
     if (ev.repeat && !["zoomIn", "zoomOut", "undo", "redo"].includes(id))
       return;
@@ -648,8 +682,8 @@ export class Editor extends View {
   }
   textEditMinimum = 0;
   edit(s: Shape, append = false, area = false) {
-    this.textEditMinimum = area ? s.h : this.byId.has(s.id) ? this.textMinimumHeight(s) : 0;
     this.tool("select");
+    this.textEditMinimum = area ? s.h : this.byId.has(s.id) ? this.textMinimumHeight(s) : 0;
     if (!area) this.select([s.id]);
     this.ui.setState({ edit: s, editAppend: append, editArea: area });
     this.invalidate();

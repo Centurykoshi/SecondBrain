@@ -483,6 +483,9 @@ export function TextEdit({ e, shape }: { e: Editor; shape: Shape }) {
     done = useRef(false),
     restoreFocus = useRef(false);
   const append = !!e.state.editAppend, area = !!e.state.editArea;
+  // The marquee itself ends on pointer release. Retain only invisible,
+  // non-intercepting native input focus until actual nonempty text arrives.
+  const [pending, setPending] = useState(area && !shape.text?.trim());
   useLayoutEffect(() => {
     const input = ref.current;
     if (!input) return;
@@ -512,9 +515,10 @@ export function TextEdit({ e, shape }: { e: Editor; shape: Shape }) {
   return (
     <textarea
       ref={ref}
-      className={s.editor + (area ? " " + s.areaEditor : "")}
+      className={s.editor + (area ? " " + s.areaEditor + (pending ? " " + s.areaPending : "") : "")}
       aria-label={area ? "Type in selected area" : "Edit text"}
       data-area-input={area ? "true" : undefined}
+      data-area-pending={area && pending ? "true" : undefined}
       maxLength={200000}
       defaultValue={shape.text}
       onBlur={(ev) => {
@@ -530,15 +534,22 @@ export function TextEdit({ e, shape }: { e: Editor; shape: Shape }) {
           else if (document.activeElement !== ref.current) end();
         });
       }}
+      onCompositionStart={(ev) => {
+        if (area) ev.currentTarget.dataset.areaComposing = "true";
+      }}
+      onCompositionEnd={(ev) => {
+        if (area) delete ev.currentTarget.dataset.areaComposing;
+      }}
       onInput={(ev) => {
         if (shape.kind === "text") {
           const a = ev.currentTarget;
+          if (area) setPending(!a.value.trim());
           a.style.height = "auto";
           a.style.height = Math.max(e.textEditMinimum * z, a.scrollHeight) + "px";
         }
       }}
       onKeyDown={(ev) => {
-        if (ev.nativeEvent.isComposing || ev.keyCode === 229) return;
+        if (ev.nativeEvent.isComposing || ev.keyCode === 229 || ev.currentTarget.dataset.areaComposing === "true") return;
         if (
           ev.key === "Escape" ||
           (ev.key === "Enter" && (ev.metaKey || ev.ctrlKey))
@@ -568,7 +579,7 @@ export function TextEdit({ e, shape }: { e: Editor; shape: Shape }) {
             : shape.color,
         textDecoration: shape.underline ? "underline" : "none",
         transform: "rotate(" + shape.rotation + "rad)",
-        background: shape.kind === "note" ? shape.paper : area ? "#2d75e518" : "transparent",
+        background: shape.kind === "note" ? shape.paper : "transparent",
         overflowY: shape.kind === "note" ? "auto" : "hidden",
       }}
     />

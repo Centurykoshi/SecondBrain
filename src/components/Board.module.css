@@ -360,8 +360,16 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.board .areaEditor {
-  outline: 1.4px solid #2d75e5;
+.board textarea.areaEditor {
+  border: 0;
+  outline: none;
+  border-radius: 0;
+  box-shadow: none;
+}
+.board textarea.areaPending {
+  opacity: 0;
+  pointer-events: none;
+  caret-color: transparent;
 }
 .preview {
   display: block;
