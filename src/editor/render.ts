@@ -1,4 +1,4 @@
-import { paperFold, drawFold } from "../features/paperFold";
+import { paperFold, drawFold, noteGrain } from "../features/paperFold";
 import { getStroke } from "perfect-freehand";
 import { isInk, isText, px, type Shape, type Rect } from "./model";
 import { vertices } from "./geometry";
@@ -271,6 +271,7 @@ export function paint(c: C, s: Shape, o: Paint) {
       if (fold) c.fill(fold.sheet);
       else c.fillRect(0, 0, w, h);
       c.restore();
+      if (Math.min(w,h) * o.z > 64) noteGrain(c, w, h, fold?.sheet);
       if (fold) drawFold(c, fold, o.z, s.shadow && o.shadows, s.paper);
       if (o.clips) tape(c, s);
     }
