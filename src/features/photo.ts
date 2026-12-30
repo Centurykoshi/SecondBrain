@@ -51,7 +51,7 @@ export function photo(c: C, s: Shape, o: Paint) {
     { x, y, w: iw, h: ih } = inner,
     right = x + iw,
     bottom = y + ih,
-    curl = Math.min(Math.min(iw, ih) * (p.lift ? 0.044 : 0.032), 15),
+    curl = Math.min(Math.min(iw, ih) * (p.lift ? 0.064 : 0.051), 22),
     // Dense zoomed-out boards retain the cheap rectangular path when the
     // corner curl would be less than a screen pixel.
     paper = curl * o.z > 1 ? paperCorner(x, y, iw, ih, curl) : null,
