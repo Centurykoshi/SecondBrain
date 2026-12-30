@@ -1,4 +1,4 @@
-import { tapeBounds } from "../editor/clip";
+import { photoInnerBounds, tapeBounds } from "../editor/clip";
 import type { Shape } from "../editor/model";
 import type { Paint } from "../editor/render";
 type C = CanvasRenderingContext2D;
@@ -29,31 +29,73 @@ function tape(c: C, s: Shape) {
   c.fill();
   c.restore();
 }
+// A very small lifted corner, using the same silhouette for both the photo
+// and its existing shadow. The rest of the print and source crop are unchanged.
+function paperCorner(x: number, y: number, w: number, h: number, amount: number) {
+  const right = x + w, bottom = y + h;
+  const path = new Path2D();
+  path.moveTo(x, y);
+  path.lineTo(right, y);
+  path.lineTo(right, bottom - amount);
+  path.quadraticCurveTo(right, bottom - amount * 0.46, right - amount * 0.13, bottom - amount * 0.26);
+  path.quadraticCurveTo(right - amount * 0.64, bottom - amount * 0.025, right - amount * 1.7, bottom);
+  path.lineTo(x, bottom);
+  path.closePath();
+  return path;
+}
 export function photo(c: C, s: Shape, o: Paint) {
   const p = s.photo!,
     { w, h } = s,
     m = Math.min(w, h),
-    edge = m * p.border,
+    inner = photoInnerBounds(w, h, p),
+    { x, y, w: iw, h: ih } = inner,
+    right = x + iw,
+    bottom = y + ih,
+    curl = Math.min(Math.min(iw, ih) * (p.lift ? 0.044 : 0.032), 15),
+    // Dense zoomed-out boards retain the cheap rectangular path when the
+    // corner curl would be less than a screen pixel.
+    paper = curl * o.z > 1 ? paperCorner(x, y, iw, ih, curl) : null,
     detail = m * o.z > 145,
     shadow = o.shadows && p.shadow && detail;
   const img = o.image?.(s),
     t = o.motion?.(s) ?? 1;
   c.translate(0, m * ((1 - t) * -0.024 - (o.drag ? 0.012 : 0)));
+  // The raised tip casts a small, soft crescent beneath the corner. It is
+  // within the existing paint bounds and disabled by the Shadow control.
+  if (shadow && curl * o.z > 3) {
+    c.save();
+    const underside = c.createLinearGradient(right - curl, bottom - curl * .24, right, bottom + curl * .48);
+    underside.addColorStop(0, "#191e2a25");
+    underside.addColorStop(1, "#191e2a00");
+    c.fillStyle = underside;
+    c.beginPath();
+    c.moveTo(right - curl * 1.7, bottom);
+    c.quadraticCurveTo(right - curl * .58, bottom + curl * .44, right + curl * .08, bottom + curl * .14);
+    c.quadraticCurveTo(right + curl * .04, bottom - curl * .38, right - curl * .1, bottom - curl * .5);
+    c.closePath();
+    c.fill();
+    c.restore();
+  }
   c.save();
   if (shadow) {
     c.shadowBlur = m * o.z * (o.drag ? 0.06 : 0.027);
     c.shadowOffsetY = m * o.z * (o.drag ? 0.03 : 0.011);
     c.shadowColor = "#191e2a38";
   }
+  // Keep the old backing under transparent pixels, but never paint a frame.
   c.fillStyle = "#fff";
-  c.fillRect(0, 0, w, h);
+  if (paper) c.fill(paper);
+  else c.fillRect(x, y, iw, ih);
   c.restore();
   if (img) {
     const { crop: r } = p;
     c.save();
-    c.beginPath();
-    c.rect(edge, edge, w - edge * 2, h - edge * 2);
-    c.clip();
+    if (paper) c.clip(paper);
+    else {
+      c.beginPath();
+      c.rect(x, y, iw, ih);
+      c.clip();
+    }
     if (
       p.brightness !== 1 ||
       p.contrast !== 1 ||
@@ -62,40 +104,39 @@ export function photo(c: C, s: Shape, o: Paint) {
       p.saturation !== 1
     )
       c.filter =
-        "brightness(" +
-        p.brightness +
-        ") contrast(" +
-        p.contrast +
-        ") saturate(" +
-        p.saturation +
-        ") grayscale(" +
-        p.grayscale +
-        ") blur(" +
-        p.blur * o.z +
-        "px)";
-    c.drawImage(
-      img,
-      r.x * img.width,
-      r.y * img.height,
-      r.w * img.width,
-      r.h * img.height,
-      edge,
-      edge,
-      w - edge * 2,
-      h - edge * 2,
-    );
+        "brightness(" + p.brightness + ") contrast(" + p.contrast +
+        ") saturate(" + p.saturation + ") grayscale(" + p.grayscale +
+        ") blur(" + p.blur * o.z + "px)";
+    c.drawImage(img, r.x * img.width, r.y * img.height, r.w * img.width, r.h * img.height, x, y, iw, ih);
     c.restore();
   } else {
     c.fillStyle = "#e0e4e9";
-    c.fillRect(edge, edge, w - 2 * edge, h - 2 * edge);
+    if (paper) c.fill(paper);
+    else c.fillRect(x, y, iw, ih);
   }
-  if (p.lift) {
-    c.fillStyle = "#eee";
+  // A narrow curved highlight follows the raised edge without painting a
+  // bright triangular fold over the picture. This also renders in exports.
+  if (paper) {
+    c.save();
+    c.clip(paper);
+    const light = c.createLinearGradient(right - curl * 0.9, bottom - curl * 0.65, right, bottom);
+    light.addColorStop(0, "#e8d8be00");
+    light.addColorStop(1, "#e8d8be7a");
+    c.fillStyle = light;
     c.beginPath();
-    c.moveTo(w - m * 0.055, h);
-    c.lineTo(w, h - m * 0.055);
-    c.lineTo(w, h);
+    c.moveTo(right, bottom - curl);
+    c.quadraticCurveTo(right - curl * 0.33, bottom - curl * 0.2, right - curl * 1.65, bottom);
+    c.lineTo(right, bottom);
+    c.closePath();
     c.fill();
+    c.strokeStyle = "#ecdfc369";
+    c.lineWidth = curl * .1;
+    c.beginPath();
+    c.moveTo(right - curl * 1.25, bottom - curl * .014);
+    c.quadraticCurveTo(right - curl * .54, bottom - curl * .065, right - curl * .13, bottom - curl * .26);
+    c.quadraticCurveTo(right, bottom - curl * .46, right, bottom - curl * .85);
+    c.stroke();
+    c.restore();
   }
   if (o.clips) tape(c, s);
 }

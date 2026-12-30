@@ -130,7 +130,7 @@ export const natural: Photo = {
   clip: "Masking tape",
   place: "Center",
   size: 1,
-  border: 0.024,
+  border: 0,
   shadow: true,
   lift: false,
   animate: true,

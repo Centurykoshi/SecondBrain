@@ -175,20 +175,13 @@ function PhotoFields({
           on={(size) => change({ size })}
         />
       )}
-      <Range
-        label="Border"
-        value={p.border}
-        max={0.15}
-        step={0.002}
-        on={(border) => change({ border })}
-      />
       <Toggle
         label="Shadow"
         value={p.shadow}
         on={(shadow) => change({ shadow })}
       />
       <Toggle
-        label="Lift corners"
+        label="Extra corner lift"
         value={p.lift}
         on={(lift) => change({ lift })}
       />

@@ -158,3 +158,71 @@ test("new centered tape can be dragged from its edge, exported and reopened", as
     await restored.close();
   }
 });
+
+test("frameless photo keeps legacy placement, tape, shadow and export while curling only the corner", async ({ page: p }) => {
+  await ready(p);
+  // The test image is generated locally; no user or external photography.
+  await p.evaluate(async () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 640; canvas.height = 420;
+    const c = canvas.getContext("2d")!;
+    c.fillStyle = "#546c72"; c.fillRect(0, 0, 640, 420);
+    c.fillStyle = "#ebbd79"; c.fillRect(160, 90, 320, 240);
+    const blob = await new Promise<Blob>(resolve => canvas.toBlob(b => resolve(b!)));
+    const files = new DataTransfer();
+    files.items.add(new File([blob], "synthetic-photo.png", { type: "image/png" }));
+    window.paperboard.top.dispatchEvent(new DragEvent("drop", { clientX: 660, clientY: 380, dataTransfer: files }));
+  });
+  await p.waitForFunction(() => window.paperboard.shapes.length === 1 && window.paperboard.cache.bytes > 0);
+  await p.waitForTimeout(340);
+  const s = await p.evaluate(() => window.paperboard.shapes[0]);
+  expect(s.photo).toMatchObject({ border: 0, clip: "Masking tape", shadow: true });
+  await expect(p.getByLabel("Border", { exact: true })).toHaveCount(0);
+  await expect(p.getByLabel("Extra corner lift", { exact: true })).toBeVisible();
+  // Simulate the exact stored old inset, not a conversion or rewrite.
+  await p.evaluate(() => {
+    const e = window.paperboard;
+    e.photoChange({ border: .024 });
+  });
+  const edge = Math.min(s.w, s.h) * .024;
+  const iw = s.w - 2 * edge, ih = s.h - 2 * edge;
+  const tw = Math.min(iw * .27, Math.min(iw, ih) * .9, iw * .8);
+  const th = Math.min(tw * .24, Math.min(iw, ih) * .1);
+  await p.keyboard.press("Escape");
+  await p.mouse.move(s.x + s.w / 2, s.y + edge - th * .37);
+  await p.mouse.down();
+  await p.mouse.move(s.x + s.w / 2 + 42, s.y + edge - th * .37 + 22, { steps: 4 });
+  await p.mouse.up();
+  expect(await p.evaluate(() => window.paperboard.shapes[0].x)).toBeCloseTo(s.x + 42);
+  await button(p, "Undo").click();
+  expect(await p.evaluate(() => window.paperboard.shapes[0].x)).toBeCloseTo(s.x);
+  const download = p.waitForEvent("download");
+  await button(p, "Share").click();
+  await button(p, "Export PNG").click();
+  const png = readFileSync(await (await download).path());
+  expect(png.subarray(1, 4).toString()).toBe("PNG");
+  const samples = await p.evaluate(async ({ data, h, w, inset }) => {
+    const img = new Image(); img.src = "data:image/png;base64," + data; await img.decode();
+    const canvas = document.createElement("canvas"); canvas.width = img.width; canvas.height = img.height;
+    const c = canvas.getContext("2d")!; c.drawImage(img, 0, 0);
+    const x = Math.round(img.width / 2 - w), y = Math.round(img.height / 2);
+    const pix = (a: number, b: number) => Array.from(c.getImageData(a, b, 1, 1).data);
+    return { oldFrame: pix(x + Math.round(inset), y), image: pix(x + Math.round(inset * 2 + 10), y), center: pix(Math.round(img.width / 2), y), h };
+  }, { data: png.toString("base64"), h: s.h, w: s.w, inset: edge });
+  // The frame is the canvas/shadow, never the old opaque white border;
+  // the synthetic image's teal and gold interior colors remain intact.
+  expect(samples.oldFrame.slice(0,3)).not.toEqual([255,255,255]);
+  expect(samples.image.slice(0,3)).toEqual([84,108,114]);
+  expect(samples.center.slice(0,3)).toEqual([235,189,121]);
+  await p.evaluate(async () => {
+    const e = window.paperboard;
+    e.select([e.shapes[0].id]); e.photoChange({ crop: { x: .1, y: .1, w: .8, h: .8 } });
+    e.change({ rotation: .23, flipX: true }); await e.flush();
+  });
+  const saved = await p.evaluate(() => window.paperboard.shapes[0]);
+  expect(saved.photo?.border).toBe(.024);
+  expect(saved.w).toBe(s.w); expect(saved.h).toBe(s.h);
+  await p.reload();
+  await p.waitForFunction(() => window.paperboard?.ready && window.paperboard.shapes.length === 1);
+  expect(await p.evaluate(() => window.paperboard.shapes[0])).toEqual(saved);
+});

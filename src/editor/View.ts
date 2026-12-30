@@ -394,7 +394,7 @@ export class View extends Document {
       ? tapeBounds(item.w, item.h, item.photo)
       : undefined;
     const clearance = tape
-      ? tape.height / 2 + Math.abs(tape.y) + tape.width * Math.abs(Math.sin(tape.angle)) / 2
+      ? Math.max(0, tape.height / 2 + tape.width * Math.abs(Math.sin(tape.angle)) / 2 - tape.y)
       : 0;
     return { x: middle(r).x, y: r.y - clearance - 24 / this.cam.zoom };
   }

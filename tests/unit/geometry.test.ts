@@ -44,7 +44,7 @@ test("versioned documents", () => {
   );
 });
 
-import { tapeBounds } from "../../src/editor/clip";
+import { photoInnerBounds, tapeBounds } from "../../src/editor/clip";
 import { natural } from "../../src/editor/model";
 test("only visible centered tape extends photo hit testing; None and old off-center clip locations do not", () => {
   for (const place of ["Left", "Center", "Right"] as const) {
@@ -55,4 +55,21 @@ test("only visible centered tape extends photo hit testing; None and old off-cen
     expect(hit(s, { x: 60, y: -tape.height * 0.4 }, 0)).toBe(false);
     expect(hit({ ...s, photo: { ...photo, clip: "None" } }, { x: tape.mid, y: -tape.height * 0.4 }, 0)).toBe(false);
   }
+});
+
+test("frameless photos preserve the exact stored legacy image area and tape follows that edge", () => {
+  const old = { ...natural, border: .024, clip: "Wood binder" as const };
+  const r = photoInnerBounds(500, 350, old);
+  expect(r.x).toBeCloseTo(8.4);
+  expect(r.y).toBeCloseTo(8.4);
+  expect(r.w).toBeCloseTo(483.2);
+  expect(r.h).toBeCloseTo(333.2);
+  expect(photoInnerBounds(500, 350, natural)).toEqual({ x: 0, y: 0, w: 500, h: 350 });
+  const tape = tapeBounds(500, 350, old);
+  expect(tape.mid).toBe(250);
+  expect(tape.y).toBeCloseTo(r.y - tape.height * .04);
+  const s = { ...shape("image", { x: 0, y: 0, w: 500, h: 350 }, defaults), photo: old };
+  expect(hit(s, { x: tape.mid, y: tape.y - tape.height * .38 }, 0)).toBe(true);
+  expect(old.border).toBe(.024);
+  expect(photoInnerBounds(20, 1000, { ...natural, border: 1 }).w).toBeGreaterThan(0);
 });
