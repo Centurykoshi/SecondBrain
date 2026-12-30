@@ -61,6 +61,7 @@ type Gesture = {
   erased: Map<string, Shape[]>;
   shift: boolean;
   areaInput?: boolean;
+  clickTarget?: Shape;
 };
 
 const sample = (p: Pt, e: PointerEvent): Sample => [
@@ -222,6 +223,7 @@ export class Editor extends View {
           void this.followPortal(s.portal);
           return;
         }
+        if (!s && this.insideSelection(p, this.rect)) return;
         if (!s || (isText(s) && !s.locked))
           this.edit(s || this.newText(p, false));
       },
@@ -792,6 +794,15 @@ export class Editor extends View {
       ? this.shapes.filter((t) => t.group === s.group).map((t) => t.id)
       : [s.id];
   }
+  private insideSelection(p: Pt, r: Rect | undefined) {
+    if (!r || p.x < r.x || p.y < r.y || p.x > r.x + r.w || p.y > r.y + r.h)
+      return false;
+    for (const id of this.ids) {
+      const row = this.byId.get(id);
+      if (row && !row.locked) return true;
+    }
+    return false;
+  }
   down = (e: PointerEvent) => {
     if (!this.ready || e.button > 1 || this.walking) return;
     this.cache?.interact();
@@ -817,7 +828,8 @@ export class Editor extends View {
       return;
     }
     if (this.touches.size > 1) return;
-    const h = this.handle(p),
+    const rect = this.rect,
+      h = this.handle(p, rect),
       g: Gesture = {
         id: e.pointerId,
         mode: tool,
@@ -825,7 +837,7 @@ export class Editor extends View {
         p,
         start,
         ids: this.ids,
-        original: this.rect,
+        original: rect,
         story: this.story,
         handle: h,
         rows: [],
@@ -855,6 +867,14 @@ export class Editor extends View {
       if (h >= 0 && this.movable.length) {
         g.mode = h === 4 ? "rotate" : "scale";
         g.rows = this.movable;
+        return;
+      }
+      // The visible box is a drag surface, including gaps between pen strokes.
+      // Defer switching to an overlapping object until a click is confirmed.
+      if (!e.shiftKey && this.insideSelection(p, rect)) {
+        g.mode = "move";
+        g.rows = this.movable;
+        if (target && !this.ids.has(target.id)) g.clickTarget = target;
         return;
       }
       if (target) {
@@ -978,7 +998,8 @@ export class Editor extends View {
       return;
     }
     if (!g || g.id !== e.pointerId) {
-      const h = this.handle(world(this.cam, a));
+      const point = world(this.cam, a), rect = this.rect;
+      const h = this.handle(point, rect);
       this.top.style.cursor =
         this.state.space || this.state.tool === "hand"
           ? "grab"
@@ -989,7 +1010,7 @@ export class Editor extends View {
                 ? "nesw-resize"
                 : "nwse-resize"
               : this.state.tool === "select"
-                ? "default"
+                ? !e.shiftKey && this.insideSelection(point, rect) ? "move" : "default"
                 : this.state.tool === "text"
                   ? "text"
                   : "crosshair";
@@ -1087,7 +1108,7 @@ export class Editor extends View {
           this.transient = g.rows.map((s) => resize(s, r, next));
         }
         const first = !this.hidden.size;
-        this.hidden = new Set(g.rows.map((s) => s.id));
+        if (first) this.hidden = new Set(g.rows.map((s) => s.id));
         this.invalidate(first);
         return;
       }
@@ -1222,6 +1243,8 @@ export class Editor extends View {
         this.transient = [{ ...row, h: Math.max(row.h, layout(this.canvas.getContext("2d")!, row).h + 3) }];
       }
       this.replace(this.transient);
+    } else if (g.clickTarget && dist(g.start, this.xy(e)) < 2) {
+      this.select(this.group(g.clickTarget));
     }
     if (this.state.tool === "story" && this.story) this.refresh();
     this.reset(false);

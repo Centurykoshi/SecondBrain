@@ -466,8 +466,7 @@ export class View extends Document {
       : 0;
     return { x: middle(r).x, y: r.y - clearance - 24 / this.cam.zoom };
   }
-  handle(p: Pt) {
-    const r = this.rect;
+  handle(p: Pt, r = this.rect) {
     if (!r) return -1;
     if (
       this.state.tool !== "story" &&
