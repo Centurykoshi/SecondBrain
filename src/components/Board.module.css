@@ -680,11 +680,10 @@
   letter-spacing: -0.45px;
 }
 .board svg.logo {
-  width: 26px;
-  height: 26px;
-  flex: none;
-  fill: #fff;
-  stroke: none;
+  width: 24px;
+  height: 24px;
+  color: var(--ink);
+  stroke-width: 2;
 }
 .sidebar .workspaceLabel {
   align-self: start;
