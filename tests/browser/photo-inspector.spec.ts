@@ -28,11 +28,11 @@ test("photograph inspector keeps attachment, transform and adjustments accessibl
     pane.getByRole("group", { name: "Attachment & paper" }),
   ).toBeVisible();
   await expect(pane.getByRole("group", { name: "Transform" })).toBeVisible();
-  const attachment = pane.getByRole("combobox", { name: "Attachment" });
-  await expect(attachment).toHaveValue("Masking tape");
-  await attachment.selectOption("None");
+  const attachment = pane.getByRole("switch", { name: "Tape" });
+  await expect(attachment).toBeChecked();
+  await attachment.uncheck();
   await expect(pane.getByRole("slider", { name: "Tape size" })).toHaveCount(0);
-  await attachment.selectOption("Masking tape");
+  await attachment.check();
   await pane.getByRole("slider", { name: "Tape size" }).press("End");
   expect((await readPhoto(page)).photo?.size).toBe(2);
   await expect(pane.getByText("2×", { exact: true })).toBeVisible();
@@ -127,9 +127,7 @@ test("photo inspector fits a dark narrow screen and all controls remain reachabl
   if (!(await panel.isVisible()))
     await page.getByRole("button", { name: "Styles", exact: true }).click();
   await expect(panel).toBeVisible();
-  await expect(panel.getByRole("combobox", { name: "Attachment" })).toHaveValue(
-    "Masking tape",
-  );
+  await expect(panel.getByRole("switch", { name: "Tape" })).toBeChecked();
   const box = await panel.boundingBox();
   expect(box!.x).toBeGreaterThanOrEqual(0);
   expect(box!.x + box!.width).toBeLessThanOrEqual(390);
@@ -176,19 +174,50 @@ test("future image import settings retain readable photo controls and stored pre
   );
   expect(coverage).toBeGreaterThan(0.9);
   await expect(
-    dialog.getByRole("checkbox", { name: "Automatic tape" }),
+    dialog.getByRole("switch", { name: "Automatic tape" }),
   ).toBeVisible();
   await expect(
     dialog.getByRole("checkbox", { name: "Keep original" }),
   ).toBeVisible();
-  const attachment = group.getByRole("combobox", { name: "Attachment" });
-  await attachment.selectOption("None");
+  const attachment = group.getByRole("switch", { name: "Automatic tape" });
+  await attachment.uncheck();
   expect(await page.evaluate(() => window.paperboard.prefs.photo.clip)).toBe(
     "None",
   );
   expect(
     await page.evaluate(() => window.paperboard.shapes[0].photo?.clip),
   ).toBe("Masking tape");
-  await attachment.selectOption("Masking tape");
+  await attachment.check();
   await dialog.getByRole("button", { name: "Close settings" }).click();
+});
+
+test("new notes have independent tape that survives reload", async ({
+  page,
+}) => {
+  await page.goto("/?profile");
+  await page.waitForFunction(() => window.paperboard?.ready);
+  const create = async (x: number, text: string) => {
+    await page.getByRole("button", { name: "note", exact: true }).click();
+    await page.mouse.click(x, 340);
+    await page.getByLabel("Edit text", { exact: true }).fill(text);
+    await page.mouse.click(240, 140);
+    await page.mouse.click(x, 340);
+  };
+  await create(410, "Sketch ideas");
+  const tape = page.getByRole("switch", { name: "Tape", exact: true });
+  await expect(tape).toBeChecked();
+  await page.getByRole("slider", { name: "Tape size" }).press("End");
+  await tape.uncheck();
+  await expect(page.getByRole("slider", { name: "Tape size" })).toHaveCount(0);
+  await create(740, "Color studies");
+  await expect(tape).toBeChecked();
+  await page.evaluate(() => window.paperboard.flush());
+  await page.reload();
+  await page.waitForFunction(() => window.paperboard?.ready);
+  expect(
+    await page.evaluate(() => window.paperboard.shapes.map((s) => s.noteTape)),
+  ).toEqual([
+    { enabled: false, size: 2 },
+    { enabled: true, size: 1.25 },
+  ]);
 });

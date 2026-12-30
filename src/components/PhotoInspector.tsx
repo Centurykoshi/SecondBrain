@@ -65,7 +65,7 @@ function PhotoRange({
     </div>
   );
 }
-function PhotoSwitch({
+export function PhotoSwitch({
   label,
   checked,
   on,
@@ -87,31 +87,66 @@ function PhotoSwitch({
     </label>
   );
 }
-export function PhotoFields({ p, change }: { p: Photo; change: ChangePhoto }) {
-  const id = useId();
+export function TapeControl({
+  enabled,
+  size,
+  on,
+  automatic,
+}: {
+  enabled: boolean;
+  size: number;
+  automatic?: boolean;
+  on: (patch: { enabled?: boolean; size?: number }) => void;
+}) {
   return (
-    <Group title="Attachment & paper">
-      <div className={s.selectField}>
-        <label htmlFor={id}>Attachment</label>
-        <select
-          id={id}
-          value={p.clip === "None" ? "None" : "Masking tape"}
-          onChange={(ev) => change({ clip: ev.target.value as Photo["clip"] })}
-        >
-          <option>Masking tape</option>
-          <option>None</option>
-        </select>
-      </div>
-      {p.clip !== "None" && (
+    <div className={s.tape}>
+      <label className={s.switch}>
+        <span className={s.strip} aria-hidden="true" />
+        {automatic ? "Automatic tape" : "Tape"}
+        <input
+          role="switch"
+          type="checkbox"
+          checked={enabled}
+          onChange={(event) => on({ enabled: event.target.checked })}
+        />
+        <span className={s.switchTrack} aria-hidden="true" />
+      </label>
+      {enabled && (
         <PhotoRange
           label="Tape size"
           min={0.4}
           max={2}
-          value={p.size}
+          value={size}
           format={scale}
-          on={(size) => change({ size })}
+          on={(size) => on({ size })}
         />
       )}
+    </div>
+  );
+}
+export function PhotoFields({
+  p,
+  change,
+  automatic,
+}: {
+  p: Photo;
+  change: ChangePhoto;
+  automatic?: boolean;
+}) {
+  return (
+    <Group title="Attachment & paper">
+      <TapeControl
+        automatic={automatic}
+        enabled={p.clip !== "None"}
+        size={p.size}
+        on={({ enabled, size }) =>
+          change(
+            size !== undefined
+              ? { size }
+              : { clip: enabled ? "Masking tape" : "None" },
+          )
+        }
+      />
       <div className={s.switches}>
         <PhotoSwitch
           label="Shadow"

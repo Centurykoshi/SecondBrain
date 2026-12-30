@@ -10,7 +10,7 @@ import {
   isInk,
   uid,
 } from "./model";
-import { tapeBounds } from "./clip";
+import { attachment, tapeBounds } from "./clip";
 import { clamp } from "./numbers";
 export { clamp };
 export const screen = (c: Camera, p: Pt) => ({
@@ -65,8 +65,9 @@ export function bounds(s: Shape, paint = false) {
     b = Math.abs(Math.sin(s.rotation)),
     w = s.w * a + s.h * b,
     h = s.w * b + s.h * a;
-  const extra = s.photo
-    ? Math.min(s.w, s.h) * 0.19 * s.photo.size + 8
+  const mount = s.photo ?? attachment(s);
+  const extra = mount
+    ? Math.min(s.w, s.h) * 0.19 * mount.size + 8
     : Math.max(px(s) * 2, s.kind === "arrow" ? 15 : 3);
   return expand({ x: c.x - w / 2, y: c.y - h / 2, w, h }, paint ? extra : 0);
 }
@@ -113,8 +114,9 @@ export function hit(s: Shape, q: Pt, t: number) {
     { x, y } = p,
     { w, h } = s,
     d = t + px(s) / 2;
-  if (s.photo && s.photo.clip !== "None") {
-    const tape = tapeBounds(w, h, s.photo);
+  const mount = attachment(s);
+  if (mount) {
+    const tape = tapeBounds(w, h, mount);
     const dx = x - tape.mid, dy = y - tape.y;
     const a = Math.cos(tape.angle), b = Math.sin(tape.angle);
     // Rotate the point into the tape's local rectangle; only the visible

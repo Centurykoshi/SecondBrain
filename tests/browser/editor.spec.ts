@@ -125,8 +125,8 @@ test("photo, persistence, archive in fresh profile and local requests", async ({
   await p.locator("input[multiple]").setInputFiles(photo);
   await imported(p);
   await expect(
-    p.getByRole("combobox", { name: "Attachment", exact: true }),
-  ).toHaveValue("Masking tape");
+    p.getByRole("switch", { name: "Tape", exact: true }),
+  ).toBeChecked();
   await p.mouse.click(250, 250);
   await p.evaluate(() => {
     const e = window.paperboard;
@@ -139,8 +139,8 @@ test("photo, persistence, archive in fresh profile and local requests", async ({
   });
   await p.mouse.click(650, 300);
   await p
-    .getByRole("combobox", { name: "Attachment", exact: true })
-    .selectOption("None");
+    .getByRole("switch", { name: "Tape", exact: true })
+    .uncheck();
   await p.mouse.click(650, 65);
   await p.keyboard.press("Escape");
   await p.waitForTimeout(200);
@@ -356,9 +356,9 @@ test("workspace changes files, keeps local drawings aligned, and hides extra con
   await expect(sidebar).toHaveCount(0);
   await p.waitForTimeout(150);
   await p.mouse.click(530, 350);
-  const tape = p.getByRole("combobox", { name: "Attachment", exact: true });
-  await tape.selectOption("None");
-  await tape.selectOption("Masking tape");
+  const tape = p.getByRole("switch", { name: "Tape", exact: true });
+  await tape.uncheck();
+  await tape.check();
   await p.mouse.click(201, 147);
   await p.waitForTimeout(180);
   await p.screenshot({ path: "evidence/closed.png" });

@@ -213,6 +213,11 @@ export const portalSchema = z
   })
   .strict();
 export type Portal = z.infer<typeof portalSchema>;
+const noteTape = z.object({
+  enabled: flag,
+  size: z.number().min(0.4).max(2),
+}).strict();
+export const defaultNoteTape = { enabled: true, size: 1.25 };
 export const shapeSchema = rect
   .extend({
     ...style.shape,
@@ -229,6 +234,7 @@ export const shapeSchema = rect
     reference: referenceSchema.optional(),
     portal: portalSchema.optional(),
     photo: photo.optional(),
+    noteTape: noteTape.optional(),
     text: z.string().max(200000).optional(),
     points: z
       .array(z.tuple([num, num, unit]))
@@ -348,6 +354,7 @@ export type Settings = {
   stabilization?: number;
   partial: boolean;
   photo: Photo;
+  noteTape?: z.infer<typeof noteTape>;
   clipDefaults: 2;
   auto: boolean;
   angle: number;
@@ -400,6 +407,7 @@ export const newBoard = (name = "Untitled"): Board => ({
 export const camera = (): Camera => ({ version: 1, x: 0, y: 0, zoom: 1 });
 export const shape = (kind: Kind, r: Rect, st: Style, z = 0): Shape => ({
   ...st,
+  ...(kind === "note" ? { noteTape: defaultNoteTape } : {}),
   ...r,
   id: uid(),
   version: 1,

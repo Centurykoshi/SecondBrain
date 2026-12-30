@@ -140,13 +140,13 @@ test("new centered tape can be dragged from its edge, exported and reopened", as
     await e.flush();
     return e.shapes[0].photo;
   });
-  await expect(p.getByRole("combobox", { name: "Attachment", exact: true })).toHaveValue("Masking tape");
+  await expect(p.getByRole("switch", { name: "Tape", exact: true })).toBeChecked();
   await p.reload();
   await p.waitForFunction(() => window.paperboard?.ready && window.paperboard.shapes.length === 1);
   expect(await p.evaluate(() => window.paperboard.shapes[0].photo)).toEqual(old);
   const backup = p.waitForEvent("download");
   await button(p, "Share").click();
-  await button(p, "Editable backup").click();
+  await button(p, "Save whiteboard").click();
   const restored = await browser.newPage();
   try {
     await ready(restored);

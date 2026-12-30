@@ -1,13 +1,13 @@
-import { photoInnerBounds, tapeBounds } from "../editor/clip";
+import { attachment, photoInnerBounds, tapeBounds } from "../editor/clip";
 import type { Shape } from "../editor/model";
 import type { Paint } from "../editor/render";
 type C = CanvasRenderingContext2D;
 
 // A single sheet of slightly translucent stationery tape. No bitmap cache,
 // shadow pass, or per-frame random texture: board and export share this draw.
-function tape(c: C, s: Shape) {
-  const p = s.photo!;
-  if (p.clip === "None") return;
+export function tape(c: C, s: Shape) {
+  const p = attachment(s);
+  if (!p) return;
   const { mid, y, width, height, angle } = tapeBounds(s.w, s.h, p);
   c.save();
   c.translate(mid, y);
@@ -27,6 +27,18 @@ function tape(c: C, s: Shape) {
   c.lineTo(-0.49, -0.25);
   c.closePath();
   c.fill();
+  // Sparse fixed fibers keep the grain still while panning and exporting.
+  if (width > 36) {
+    c.clip();
+    c.fillStyle = "#fff9e42e";
+    c.fillRect(-0.5, -0.5, 1, 0.05);
+    c.fillStyle = "#74512a20";
+    c.fillRect(-0.5, 0.45, 1, 0.05);
+    for (let i = 0; i < 15; i++) {
+      c.fillStyle = i % 2 ? "#fffdf72b" : "#73501e12";
+      c.fillRect(((i * 37) % 91) / 100 - 0.5, i / 16 - 0.44, 0.16, 0.025);
+    }
+  }
   c.restore();
 }
 // A very small lifted corner, using the same silhouette for both the photo

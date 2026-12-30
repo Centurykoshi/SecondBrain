@@ -52,7 +52,8 @@ import type { Editor } from "../editor/Editor";
 import s from "./Board.module.css";
 import { ShortcutDialog } from "./ShortcutDialog";
 import { PaperTrail } from "./PaperTrail";
-import { PhotoFields, PhotographInspector } from "./PhotoInspector";
+import { defaultNoteTape } from "../editor/model";
+import { PhotoFields, PhotographInspector, PhotoSwitch, TapeControl } from "./PhotoInspector";
 import { PortalPanel } from "./PortalPanel";
 import { StoryboardPanel } from "./Storyboard";
 type Props = { e: Editor };
@@ -233,6 +234,9 @@ function Styles({ e }: Props) {
         : fill
           ? "Shape style"
           : "Stroke style";
+  const noteTape = item
+    ? item.noteTape ?? { ...defaultNoteTape, enabled: false }
+    : e.prefs.noteTape ?? defaultNoteTape;
   const update = (v: Partial<Style>) => e.styleChange(v);
   return (
     <aside
@@ -365,19 +369,39 @@ function Styles({ e }: Props) {
               </div>
               {(item?.kind === "note" || tool === "note") && (
                 <>
-                  <Color
-                    label="Paper"
-                    value={st.paper}
-                    on={(paper) => update({ paper })}
-                  />
-                  <Toggle
+                  <div className={s.notePaper} role="group" aria-label="Paper color">
+                    {Object.entries({
+                      Lemon: "#fff29c", Mint: "#c5edd9", Sky: "#cadeff", Rose: "#ffd2d9",
+                    }).map(([name, paper]) => (
+                      <button key={name} aria-label={name + " paper"} title={name}
+                        aria-pressed={paper === st.paper} onClick={() => update({ paper })}>
+                        <span style={{ background: paper }} />
+                      </button>
+                    ))}
+                    <ColorField label="Paper" color={st.paper} on={(paper) => update({ paper })} compact />
+                  </div>
+                  {!item?.portal && (
+                    <TapeControl
+                      {...noteTape}
+                      on={(patch) => {
+                        if (!item) return e.pref({ noteTape: { ...noteTape, ...patch } });
+                        e.replace(e.movable
+                          .filter((row) => row.kind === "note" && !row.portal)
+                          .map((row) => ({
+                            ...row,
+                            noteTape: { ...(row.noteTape ?? { ...defaultNoteTape, enabled: false }), ...patch },
+                          })), "noteTape" + Object.keys(patch)[0] + [...e.ids].join());
+                      }}
+                    />
+                  )}
+                  <PhotoSwitch
                     label="Fit text"
-                    value={st.fit}
+                    checked={st.fit}
                     on={(fit) => update({ fit })}
                   />
-                  <Toggle
+                  <PhotoSwitch
                     label="Shadow"
-                    value={st.shadow}
+                    checked={st.shadow}
                     on={(shadow) => update({ shadow })}
                   />
                 </>
@@ -726,14 +750,13 @@ function Images({ e }: Props) {
   return (
     <>
       <h3>Images · future imports</h3>
-      <Toggle
-        label="Automatic tape"
-        value={p.auto}
-        on={(auto) => e.pref({ auto })}
-      />
       <PhotoFields
-        p={p.photo}
-        change={(v) => e.pref({ photo: { ...p.photo, ...v } })}
+        automatic
+        p={p.auto ? p.photo : { ...p.photo, clip: "None" }}
+        change={(v) => e.pref({
+          ...(v.clip !== undefined ? { auto: v.clip !== "None" } : {}),
+          photo: { ...p.photo, ...v },
+        })}
       />
       <Range
         label="Rotation"
@@ -761,13 +784,13 @@ function Images({ e }: Props) {
         disabled={!e.movable.some((s) => s.photo)}
         onClick={() =>
           e.photoChange({
-            clip: p.photo.clip === "None" ? "None" : "Masking tape",
+            clip: "Masking tape",
             place: "Center",
             size: p.photo.size,
           })
         }
       >
-        Apply tape to selection
+        Apply tape to selected photos
       </button>
       <button
         onClick={() =>
@@ -778,7 +801,7 @@ function Images({ e }: Props) {
           )
         }
       >
-        Remove tape on this page
+        Remove photo tape on this page
       </button>
     </>
   );

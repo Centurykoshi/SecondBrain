@@ -1,7 +1,7 @@
 import { getStroke } from "perfect-freehand";
 import { isInk, isText, px, type Shape, type Rect } from "./model";
 import { vertices } from "./geometry";
-import { photo } from "../features/photo";
+import { photo, tape } from "../features/photo";
 type C = CanvasRenderingContext2D;
 export function texture(c: C, r: Rect, kind: string, z: number, style?: {ink:string;spacing:number;size:number}) {
   if (!["Dots", "Squares", "Notebook"].includes(kind)) return;
@@ -266,6 +266,7 @@ export function paint(c: C, s: Shape, o: Paint) {
       c.roundRect(0, 0, w, h, 4);
       c.fill();
       c.restore();
+      if (o.clips) tape(c, s);
     }
     if (o.editing !== s.id) {
       const { n, lines, pad, h: height } = layout(c, s);

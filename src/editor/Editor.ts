@@ -769,7 +769,7 @@ export class Editor extends View {
   }
   newText(p: Pt, note: boolean, area?: Rect) {
     const z = this.cam.zoom;
-    return shape(
+    const created = shape(
       note ? "note" : "text",
       area || {
         x: p.x - (note ? 100 / z : 0),
@@ -783,6 +783,8 @@ export class Editor extends View {
         align: note ? "center" : this.prefs.style.align,
       },
     );
+    if (note && this.prefs.noteTape) created.noteTape = this.prefs.noteTape;
+    return created;
   }
   get canEditSelectedText() {
     const s = this.selected[0];

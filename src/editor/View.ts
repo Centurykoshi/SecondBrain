@@ -1,5 +1,5 @@
 import {baseColor,isDark,patternStyle} from "./appearance";
-import { tapeBounds } from "./clip";
+import { attachment, tapeBounds } from "./clip";
 import { Document } from "./Document";
 import {
   type Camera,
@@ -449,9 +449,10 @@ export class View extends Document {
   };
   rotationHandle(r: Rect) {
     const item = this.ids.size === 1 ? this.selected[0] : undefined;
+    const mount = item && attachment(item);
     const tape =
-      item?.photo && item.photo.clip !== "None"
-        ? tapeBounds(item.w, item.h, item.photo)
+      item && mount
+        ? tapeBounds(item.w, item.h, mount)
         : undefined;
     const clearance = tape
       ? Math.max(
@@ -791,6 +792,7 @@ export class View extends Document {
           fit: true,
         },
       );
+      if (this.prefs.noteTape) row.noteTape = this.prefs.noteTape;
       row.text = [item.title, item.note, item.source]
         .filter(Boolean)
         .join("\n\n");
