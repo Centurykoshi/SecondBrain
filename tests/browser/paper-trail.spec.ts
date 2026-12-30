@@ -453,6 +453,19 @@ test("direct clipboard and external drop capture without mandatory form, optiona
       .map((r) => r.asset),
   );
   expect(media[0]).toBe(media[1]);
+  // A browser can supply an inline data-image rather than a File. Decode the local bytes, not the URL.
+  const beforeDataImage = await p.evaluate(
+    () => window.paperboard.trail.length,
+  );
+  await trayDrop(p, {
+    html: '<img src="data:image/jpeg;base64,' + bytes + '">',
+  });
+  await expect
+    .poll(() => p.evaluate(() => window.paperboard.trail.length))
+    .toBe(beforeDataImage + 1);
+  expect(await p.evaluate(() => window.paperboard.trail[0].asset)).toBe(
+    media[0],
+  );
   await trayDrop(p, {
     html: '<img src="https://example.com/remote.png">',
     uri: "https://example.com/remote.png",
