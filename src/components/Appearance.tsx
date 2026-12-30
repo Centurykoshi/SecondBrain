@@ -203,7 +203,10 @@ export function Appearance({ e }: { e: Editor }) {
           <button
             key={theme}
             aria-pressed={p.theme === theme}
-            onClick={() => e.pref({ theme })}
+            onClick={() => {
+              e.pref({ theme });
+              void e.flush();
+            }}
           >
             <Icon />
             {theme}

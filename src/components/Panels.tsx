@@ -600,8 +600,11 @@ function SettingsPanel({ e }: Props) {
   useEffect(() => {
     const node = dialog.current!;
     node.showModal();
-    return () => node.close();
-  }, []);
+    return () => {
+      node.close();
+      void e.flush();
+    };
+  }, [e]);
 
   return (
     <dialog
