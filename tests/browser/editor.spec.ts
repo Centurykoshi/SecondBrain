@@ -126,7 +126,7 @@ test("photo, persistence, archive in fresh profile and local requests", async ({
   await imported(p);
   await expect(
     p.getByRole("combobox", { name: "Clip", exact: true }),
-  ).toHaveValue("Horizontal wood");
+  ).toHaveValue("Wood binder");
   await p.mouse.click(250, 250);
   await p.evaluate(() => {
     const e = window.paperboard;

@@ -10,7 +10,7 @@ import {
   isInk,
   uid,
 } from "./model";
-import { railBounds } from "./clip";
+import { binderBounds, railBounds } from "./clip";
 import { clamp } from "./numbers";
 export { clamp };
 export const screen = (c: Camera, p: Pt) => ({
@@ -113,7 +113,12 @@ export function hit(s: Shape, q: Pt, t: number) {
     { x, y } = p,
     { w, h } = s,
     d = t + px(s) / 2;
-  if (s.photo?.clip === "Horizontal wood") {
+  if (s.photo?.clip === "Wood binder") {
+    const { mid, width, top, bottom } = binderBounds(w, h, s.photo);
+    const reach = width * (y < -0.07 * width - t ? 0.28 : 0.5);
+    if (Math.abs(x - mid) <= reach + t && y >= top - t && y <= bottom + t)
+      return true;
+  } else if (s.photo?.clip === "Horizontal wood") {
     const r = railBounds(w, h, s.photo);
     if (
       x >= r.x - t &&

@@ -1,3 +1,4 @@
+import { binderBounds } from "./clip";
 import { Document } from "./Document";
 import {
   type Camera,
@@ -321,7 +322,24 @@ export class View extends Document {
             paint(c, s, { ...this.options, z, image: options.image });
         }
       } else {
-        a.strokeRect(r.x, r.y, r.w, r.h);
+        const one = this.hidden.size ? this.transient[0] : this.selected[0];
+        if (
+          this.ids.size === 1 &&
+          one?.photo?.clip === "Wood binder" &&
+          !one.rotation &&
+          !one.flipY
+        ) {
+          const { mid, width } = binderBounds(r.w, r.h, one.photo);
+          const cx = r.x + (one.flipX ? r.w - mid : mid);
+          a.beginPath();
+          a.moveTo(cx - width / 2, r.y);
+          a.lineTo(r.x, r.y);
+          a.lineTo(r.x, r.y + r.h);
+          a.lineTo(r.x + r.w, r.y + r.h);
+          a.lineTo(r.x + r.w, r.y);
+          a.lineTo(cx + width / 2, r.y);
+          a.stroke();
+        } else a.strokeRect(r.x, r.y, r.w, r.h);
         a.fillStyle = "#fff";
         if (this.movable.length) {
           for (const p of handles(r)) {
@@ -329,11 +347,12 @@ export class View extends Document {
             a.strokeRect(p.x - 4 / z, p.y - 4 / z, 8 / z, 8 / z);
           }
           a.beginPath();
-          a.moveTo(middle(r).x, r.y);
-          a.lineTo(middle(r).x, r.y - 24 / z);
+          const knob = this.rotationHandle(r);
+          a.moveTo(knob.x, r.y);
+          a.lineTo(knob.x, knob.y);
           a.stroke();
           a.beginPath();
-          a.arc(middle(r).x, r.y - 24 / z, 5 / z, 0, Math.PI * 2);
+          a.arc(knob.x, knob.y, 5 / z, 0, Math.PI * 2);
           a.fill();
           a.stroke();
         }
@@ -356,13 +375,22 @@ export class View extends Document {
     this.stats.paints++;
     this.stats.paint = performance.now() - start;
   };
+  rotationHandle(r: Rect) {
+    const item = this.ids.size === 1 ? this.selected[0] : undefined;
+    const p = item?.photo;
+    let x = middle(r).x;
+    if (p?.clip === "Wood binder") {
+      const right = (p.place === "Right") !== item!.flipX;
+      x = r.x + r.w * (right ? 0.13 : 0.87);
+    }
+    return { x, y: r.y - 24 / this.cam.zoom };
+  }
   handle(p: Pt) {
     const r = this.rect;
     if (!r) return -1;
     if (
       this.state.tool !== "story" &&
-      dist(p, { x: middle(r).x, y: r.y - 24 / this.cam.zoom }) <
-        10 / this.cam.zoom
+      dist(p, this.rotationHandle(r)) < 10 / this.cam.zoom
     )
       return 4;
     return handles(r).findIndex((h) => dist(h, p) < 11 / this.cam.zoom);

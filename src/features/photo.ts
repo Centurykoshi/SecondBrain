@@ -1,3 +1,4 @@
+import { drawBinder } from "./binder";
 import { railBounds } from "../editor/clip";
 import type { Shape } from "../editor/model";
 import type { Paint } from "../editor/render";
@@ -102,6 +103,10 @@ function peg(
 ) {
   const { clip, size, place } = s.photo!;
   if (clip === "None") return;
+  if (clip === "Wood binder") {
+    if (!back) drawBinder(c, s, progress, shadow);
+    return;
+  }
   if (clip === "Horizontal wood")
     return rail(c, s, back, progress, detail, shadow);
   const a = (Math.min(s.w, s.h) * size) / 1000;

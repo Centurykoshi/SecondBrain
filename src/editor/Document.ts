@@ -3,6 +3,7 @@ import { Local } from "../storage/local";
 import {
   camera,
   settings,
+  natural,
   newBoard,
   newPage,
   uid,
@@ -232,6 +233,17 @@ export class Document {
       this.board.pages.find((p) => !p.deleted)!.id;
     this.cameras = saved?.cameras || {};
     this.prefs = { ...this.prefs, ...saved?.settings };
+    // Update the old factory preset once. Never change a photo already on a board.
+    const old = saved?.settings;
+    if (
+      old &&
+      !old.clipDefaults &&
+      old.photo?.clip === "Horizontal wood" &&
+      old.photo.size === 1 &&
+      old.photo.place === "Center"
+    ) {
+      this.prefs.photo = { ...old.photo, clip: natural.clip };
+    }
     this.past = [];
     this.future = [];
     this.ids = new Set();

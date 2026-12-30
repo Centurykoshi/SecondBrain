@@ -1,3 +1,13 @@
+import {
+  chord,
+  keyLabel,
+  keysFor,
+  readBindings,
+  resolve,
+  storageKey,
+  type Bindings,
+  type Command,
+} from "./shortcuts";
 import { Local } from "../storage/local";
 import { View, handles } from "./View";
 import {
@@ -52,22 +62,28 @@ const sample = (p: Pt, e: PointerEvent): Sample => [
   e.pointerType === "pen" ? e.pressure : 0.5,
 ];
 const angle = (p: Pt, c: Pt) => Math.atan2(p.y - c.y, p.x - c.x);
-const mapKeys: Record<string, Tool> = {
-  v: "select",
-  h: "hand",
-  d: "draw",
-  e: "eraser",
-  a: "arrow",
-  t: "text",
-  n: "note",
-  r: "rectangle",
-  o: "ellipse",
-  l: "line",
-  f: "frame",
-  s: "story",
-  p: "pencil",
-};
 export class Editor extends View {
+  shortcuts: Bindings = {};
+  mac = false;
+  panKey = "";
+  shortcut(id: Command) {
+    if (id === "zoomIn" && this.shortcuts.zoomIn === undefined) return "+";
+    return keyLabel(keysFor(this.shortcuts, id)[0] || "", this.mac);
+  }
+  hint(id: Command, name: string) {
+    const key = this.shortcut(id);
+    return key ? name + " (" + key + ")" : name;
+  }
+  updateBindings(next: Bindings) {
+    this.shortcuts = next;
+    this.ui.setState({ version: this.state.version + 1 });
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(next));
+      return true;
+    } catch {
+      return false;
+    }
+  }
   gesture?: Gesture;
   touches = new Map<number, Pt>();
   pinch?: { cam: Camera; distance: number; mid: Pt };
@@ -80,6 +96,12 @@ export class Editor extends View {
     pickBackup: () => void,
   ) {
     const gen = ++this.generation;
+    this.mac = /Mac|iPad|iPhone/.test(navigator.platform);
+    try {
+      this.shortcuts = readBindings(localStorage.getItem(storageKey));
+    } catch {
+      /* Session only */
+    }
     this.canvas = canvas;
     this.top = top;
 
@@ -174,11 +196,24 @@ export class Editor extends View {
       },
       opt,
     );
+    window.addEventListener(
+      "storage",
+      (ev) => {
+        if (ev.key === storageKey || ev.key === null) {
+          this.shortcuts = readBindings(ev.newValue);
+          this.ui.setState({ version: this.state.version + 1 });
+        }
+      },
+      opt,
+    );
     window.addEventListener("keydown", this.key, opt);
     window.addEventListener(
       "keyup",
       (ev) => {
-        if (ev.code === "Space") this.ui.setState({ space: false });
+        if (this.panKey && this.panKey === (ev.code || ev.key)) {
+          this.panKey = "";
+          this.ui.setState({ space: false });
+        }
       },
       opt,
     );
@@ -186,6 +221,7 @@ export class Editor extends View {
       "blur",
       () => {
         this.cancel();
+        this.panKey = "";
         this.ui.setState({ space: false });
       },
       opt,
@@ -287,14 +323,16 @@ export class Editor extends View {
     this.replace(rows, Object.keys(p)[0] + [...this.ids].join());
   }
   typing(ev: Event) {
+    if (this.state.popup === "help") return true;
     return (
       ev.target instanceof Element &&
       !!ev.target.closest("input,select,textarea,[contenteditable=true]")
     );
   }
   key = (ev: KeyboardEvent) => {
-    const k = ev.key.toLowerCase(),
-      mod = ev.metaKey || ev.ctrlKey;
+    if (ev.defaultPrevented || ev.isComposing || this.state.popup === "help")
+      return;
+    const k = ev.key.toLowerCase();
     if (k === "escape") {
       if (this.state.edit) return;
       this.cancel();
@@ -303,44 +341,21 @@ export class Editor extends View {
       else this.tool("select");
       return;
     }
-    if (this.typing(ev) || ev.altKey) return;
+    if (this.typing(ev)) return;
     if (
       ev.code === "Space" &&
-      !(
-        ev.target instanceof HTMLButtonElement &&
-        ev.target.matches(":focus-visible")
-      )
+      ev.target instanceof HTMLButtonElement &&
+      ev.target.matches(":focus-visible")
+    )
+      return;
+    if (
+      k.startsWith("arrow") &&
+      !ev.metaKey &&
+      !ev.ctrlKey &&
+      !ev.altKey &&
+      this.ids.size
     ) {
       ev.preventDefault();
-      this.ui.setState({ space: true });
-      return;
-    }
-    if (mod && k === "\\") {
-      ev.preventDefault();
-      this.toggleSidebar();
-      return;
-    }
-    if (mod) {
-      if (k === "z" || k === "y") {
-        this.cancel();
-        this.undo(ev.shiftKey || k === "y");
-      } else if (k === "a") {
-        this.tool("select");
-        this.select(this.shapes.map((s) => s.id));
-      } else if (k === "d") this.duplicate();
-      else if (k === "g") this.action(ev.shiftKey ? "Ungroup" : "Group");
-      else if (k === "u") this.pick();
-      else if (k === "s") void this.backup();
-      else if (!["=", "+", "-", "0"].includes(k)) return;
-      else this.zoom(k === "0" ? 1 / this.cam.zoom : k === "-" ? 0.8 : 1.25);
-    } else if (k === "delete" || k === "backspace") this.remove();
-    else if (k === "?") this.menu("help");
-    else if (k === "m") this.menu("more");
-    else if (ev.shiftKey && ["Digit1", "Digit2"].includes(ev.code))
-      this.fit(ev.code === "Digit2");
-    else if (k === "0" || k === "+" || k === "=" || k === "-")
-      this.zoom(k === "0" ? 1 / this.cam.zoom : k === "-" ? 0.8 : 1.25);
-    else if (k.startsWith("arrow") && this.ids.size) {
       const n = (ev.shiftKey ? 10 : 1) / this.cam.zoom;
       this.replace(
         this.movable.map((s) => ({
@@ -350,10 +365,94 @@ export class Editor extends View {
         })),
         "nudge",
       );
-    } else if (mapKeys[k])
-      this.tool(ev.shiftKey && k === "d" ? "highlighter" : mapKeys[k]);
-    else return;
+      return;
+    }
+    const key = chord(ev);
+    if (!key) return;
+    const match = resolve(this.shortcuts, key);
+    if (!match) return;
     ev.preventDefault();
+    const [id, label] = match;
+    if (ev.repeat && !["zoomIn", "zoomOut", "undo", "redo"].includes(id))
+      return;
+    switch (id) {
+      case "pan":
+        this.panKey = ev.code || ev.key;
+        this.ui.setState({ space: true });
+        break;
+      case "undo":
+      case "redo":
+        this.cancel();
+        this.undo(id === "redo");
+        break;
+      case "selectAll":
+        this.tool("select");
+        this.select(this.shapes.map((s) => s.id));
+        break;
+      case "duplicate":
+        this.duplicate();
+        break;
+      case "delete":
+        this.remove();
+        break;
+      case "lock":
+      case "unlock":
+      case "group":
+      case "ungroup":
+        this.action(label);
+        break;
+      case "flipX":
+        this.action("Flip X");
+        break;
+      case "flipY":
+        this.action("Flip Y");
+        break;
+      case "front":
+        this.action("Front");
+        break;
+      case "back":
+        this.action("Back");
+        break;
+      case "image":
+        this.pick();
+        break;
+      case "backup":
+        void this.backup();
+        break;
+      case "export":
+        void this.exportImage("download");
+        break;
+      case "copyImage":
+        void this.exportImage("copy");
+        break;
+      case "zoomIn":
+        this.zoom(1.25);
+        break;
+      case "zoomOut":
+        this.zoom(0.8);
+        break;
+      case "resetZoom":
+        this.zoom(1 / this.cam.zoom);
+        break;
+      case "fit":
+      case "fitSelection":
+        this.fit(id === "fitSelection");
+        break;
+      case "sidebar":
+        this.toggleSidebar();
+        break;
+      case "styles":
+        this.ui.setState({ showStyles: !this.state.showStyles, popup: "" });
+        break;
+      case "help":
+      case "more":
+      case "pages":
+      case "settings":
+        this.menu(id);
+        break;
+      default:
+        this.tool(id);
+    }
   };
   newText(p: Pt, note: boolean) {
     const z = this.cam.zoom;

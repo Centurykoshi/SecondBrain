@@ -48,6 +48,7 @@ import { font, layout } from "../editor/render";
 import { formats } from "../features/export";
 import type { Editor } from "../editor/Editor";
 import s from "./Board.module.css";
+import { ShortcutDialog } from "./ShortcutDialog";
 type Props = { e: Editor };
 function Toggle({
   label,
@@ -881,26 +882,6 @@ const more = [
   ["frame", Frame],
   ["story", Scan],
 ] as const;
-const help = [
-  ["Select / Hand", "V / H"],
-  ["Draw / Pencil", "D / P"],
-  ["Highlighter", "Shift D"],
-  ["Eraser / Arrow", "E / A"],
-  ["Text / Note", "T / N"],
-  ["Line / Frame", "L / F"],
-  ["Rectangle / Ellipse", "R / O"],
-  ["More / Story Frame", "M / S"],
-  ["Pan", "Space + drag"],
-  ["Fit / Selection", "Shift 1 / 2"],
-  ["Zoom / Reset", "+ − / 0"],
-  ["Undo / Redo", "⌘ Ctrl Z / Shift Z"],
-  ["Copy / Cut / Paste", "⌘ Ctrl C / X / V"],
-  ["Duplicate", "⌘ Ctrl D"],
-  ["Group / Ungroup", "⌘ Ctrl G / Shift G"],
-  ["Import / Backup", "⌘ Ctrl U / S"],
-  ["Finish text", "⌘ Ctrl Enter"],
-  ["Cancel / Close", "Esc"],
-];
 export function Panels({ e }: Props) {
   const { popup: k, tool, showStyles } = e.state;
   const anim = { duration: e.reduce ? 0 : 0.13 * e.prefs.intensity };
@@ -909,11 +890,9 @@ export function Panels({ e }: Props) {
       ? { bottom: 68, left: "max(8px, min(calc(50% - 30px), 100% - 268px))" }
       : k === "share"
         ? { top: 49, right: 8 }
-        : k === "help"
-          ? { bottom: 54, right: 8 }
-          : k === "zoom"
-            ? { bottom: "var(--zoom-bottom)", left: 8 }
-            : { top: 48, left: k === "pages" ? "min(100px, 100% - 268px)" : 8 };
+        : k === "zoom"
+          ? { bottom: "var(--zoom-bottom)", left: 8 }
+          : { top: 48, left: k === "pages" ? "min(100px, 100% - 268px)" : 8 };
   return (
     <>
       {tool === "story" ? (
@@ -928,13 +907,12 @@ export function Panels({ e }: Props) {
       ) : (
         <Styles e={e} />
       )}
-      {k && !showStyles && (
+      {k === "help" && <ShortcutDialog e={e} />}
+      {k && k !== "help" && !showStyles && (
         <motion.section
           data-popup=""
           className={
-            s.popover +
-            " " +
-            (["images", "settings", "help"].includes(k) ? s.wide : "")
+            s.popover + " " + (["images", "settings"].includes(k) ? s.wide : "")
           }
           style={position}
           key={k}
@@ -949,7 +927,7 @@ export function Panels({ e }: Props) {
             <>
               <div className={s.row}>
                 <button
-                  title="Undo"
+                  title={e.hint("undo", "Undo")}
                   aria-label="Undo change"
                   disabled={!e.past.length && !e.busy}
                   onClick={() => e.undo()}
@@ -957,7 +935,7 @@ export function Panels({ e }: Props) {
                   Undo
                 </button>
                 <button
-                  title="Redo"
+                  title={e.hint("redo", "Redo")}
                   aria-label="Redo change"
                   disabled={!e.future.length}
                   onClick={() => e.undo(true)}
@@ -971,7 +949,7 @@ export function Panels({ e }: Props) {
                   e.menu("");
                 }}
               >
-                Select all<small>Ctrl A</small>
+                Select all<small>{e.shortcut("selectAll")}</small>
               </button>
               {[
                 "Duplicate",
@@ -1008,6 +986,12 @@ export function Panels({ e }: Props) {
               {more.map(([key, Icon]) => (
                 <button
                   aria-pressed={tool === key}
+                  title={e.hint(
+                    key,
+                    key === "story"
+                      ? "Story Frame"
+                      : key[0].toUpperCase() + key.slice(1),
+                  )}
                   key={key}
                   onClick={() => e.tool(key as Tool)}
                 >
@@ -1047,10 +1031,10 @@ export function Panels({ e }: Props) {
           {k === "zoom" && (
             <>
               <button onClick={() => e.zoom(1.25)}>
-                Zoom in<small>+</small>
+                Zoom in<small>{e.shortcut("zoomIn")}</small>
               </button>
               <button onClick={() => e.zoom(0.8)}>
-                Zoom out<small>−</small>
+                Zoom out<small>{e.shortcut("zoomOut")}</small>
               </button>
               <button
                 onClick={() => {
@@ -1058,7 +1042,7 @@ export function Panels({ e }: Props) {
                   e.menu("");
                 }}
               >
-                Fit to content<small>Shift 1</small>
+                Fit to content<small>{e.shortcut("fit")}</small>
               </button>
               <button
                 disabled={!e.ids.size}
@@ -1067,7 +1051,7 @@ export function Panels({ e }: Props) {
                   e.menu("");
                 }}
               >
-                Zoom to selection<small>Shift 2</small>
+                Zoom to selection<small>{e.shortcut("fitSelection")}</small>
               </button>
               <button
                 onClick={() => {
@@ -1075,23 +1059,8 @@ export function Panels({ e }: Props) {
                   e.menu("");
                 }}
               >
-                Reset to 100%<small>0</small>
+                Reset to 100%<small>{e.shortcut("resetZoom")}</small>
               </button>
-            </>
-          )}
-          {k === "help" && (
-            <>
-              <h3>Keyboard shortcuts</h3>
-              {help.map(([a, b]) => (
-                <div key={a} className={s.row} style={{ padding: 6 }}>
-                  {a}
-                  <small>{b}</small>
-                </div>
-              ))}
-              <p>
-                Use Command on Mac or Ctrl on Windows. Hold Alt while resizing a
-                photo to stretch it.
-              </p>
             </>
           )}
         </motion.section>

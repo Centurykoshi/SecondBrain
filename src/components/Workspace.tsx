@@ -27,16 +27,16 @@ import { Panels, TextEdit } from "./Panels";
 import s from "./Board.module.css";
 
 const tools = [
-  ["select", MousePointer2, "V"],
-  ["hand", Hand, "H"],
-  ["draw", Pencil, "D"],
-  ["eraser", Eraser, "E"],
-  ["arrow", ArrowUpRight, "A"],
-  ["text", Type, "T"],
-  ["note", StickyNote, "N"],
-  ["image", Picture, "Ctrl / Cmd + U"],
-  ["highlighter", Highlighter, "Shift + D"],
-  ["more", ChevronUp, "M"],
+  ["select", MousePointer2],
+  ["hand", Hand],
+  ["draw", Pencil],
+  ["eraser", Eraser],
+  ["arrow", ArrowUpRight],
+  ["text", Type],
+  ["note", StickyNote],
+  ["image", Picture],
+  ["highlighter", Highlighter],
+  ["more", ChevronUp],
 ] as const;
 export default function Workspace() {
   const [e] = useState(() => new Editor());
@@ -101,7 +101,7 @@ export default function Workspace() {
             <button
               aria-label="Toggle sidebar"
               aria-expanded={sidebar}
-              title="Toggle sidebar (Ctrl / Cmd + \)"
+              title={e.hint("sidebar", "Toggle sidebar")}
               onClick={() => e.toggleSidebar()}
             >
               <PanelLeft />
@@ -110,7 +110,7 @@ export default function Workspace() {
             <span className={s.separator}>/</span>
             <button
               className={s.page}
-              title="Pages"
+              title={e.hint("pages", "Pages")}
               aria-label="Pages"
               aria-pressed={popup === "pages"}
               onClick={() => e.menu("pages")}
@@ -137,7 +137,7 @@ export default function Workspace() {
               <div className={s.history}>
                 <button
                   aria-label="Undo"
-                  title="Undo (Ctrl / Cmd + Z)"
+                  title={e.hint("undo", "Undo")}
                   disabled={!e.past.length && !e.busy}
                   onClick={() => e.undo()}
                 >
@@ -145,7 +145,7 @@ export default function Workspace() {
                 </button>
                 <button
                   aria-label="Redo"
-                  title="Redo (Ctrl / Cmd + Shift + Z)"
+                  title={e.hint("redo", "Redo")}
                   disabled={!e.future.length}
                   onClick={() => e.undo(true)}
                 >
@@ -164,6 +164,7 @@ export default function Workspace() {
           <button
             className={s.toggle}
             aria-label="Styles"
+            title={e.hint("styles", "Styles")}
             aria-pressed={showStyles}
             onClick={() =>
               e.ui.setState({ showStyles: !showStyles, popup: "" })
@@ -182,7 +183,7 @@ export default function Workspace() {
             </button>
           </div>
           <nav className={s.tools} aria-label="Tools">
-            {tools.map(([id, Icon, key]) => (
+            {tools.map(([id, Icon]) => (
               <button
                 key={id}
                 aria-label={id}
@@ -191,7 +192,7 @@ export default function Workspace() {
                   (id === "more" &&
                     (popup === "more" || !tools.some((t) => t[0] === tool)))
                 }
-                title={id[0].toUpperCase() + id.slice(1) + " (" + key + ")"}
+                title={e.hint(id, id[0].toUpperCase() + id.slice(1))}
                 onClick={() =>
                   id === "more"
                     ? e.menu("more")
@@ -206,7 +207,7 @@ export default function Workspace() {
           </nav>
           <button
             aria-label="Help"
-            title="Keyboard shortcuts (?)"
+            title={e.hint("help", "Keyboard shortcuts")}
             className={s.help}
             onClick={() => e.menu("help")}
           >

@@ -6,7 +6,11 @@ Second Brain is a laptop whiteboard for collecting references, marking up photos
 
 Click the sidebar icon or the three dots beside the page title. Search recent boards by name, create a file, or open **Manage** to import images and transfer editable backups. Click the current board title to rename it. On a narrow screen the sidebar temporarily covers the canvas. On desktop the workspace sits beside the canvas.
 
-Fresh workspaces use a long horizontal wooden clip. Select a photo and choose **Clip → Natural wood** for the short vertical peg. Existing boards retain their own photo defaults. S, M, L and XL remain available in drawing mode.
+The default photo clip is **Wood binder**, with a wood-grain jaw and polished wire handles centered on the top edge. Change **Clip**, **Place** or **Clip size** on a selected image. **Horizontal wood** keeps the long wooden bar available. Existing images retain their own clip. Boards using the old standard centered bar switch to the new preset for future imports only. S, M, L and XL remain available in drawing mode.
+
+## Customize shortcuts
+
+Press **?** or open **Sidebar → Keyboard shortcuts**. Search for an action, select its row and press the new key combination. On a touch screen, tap any modifiers and use **Choose key**. Confirm **Reassign** to move a shortcut away from another action. Use **Clear** to remove a binding, the reset icon for one action, or **Reset all** to restore the defaults. Shortcuts are stored in this browser across boards, separately from board backups. Clipboard commands, arrow nudges, finishing text and Escape remain fixed. Your browser or operating system may intercept certain key combinations.
 
 ## Open immediately
 

@@ -14,6 +14,7 @@ export const colors = [
   "#d92c31",
 ];
 export const clips = [
+  "Wood binder",
   "Natural wood",
   "Dark wood",
   "Horizontal wood",
@@ -126,7 +127,7 @@ export const defaults: Style = {
   pressure: true,
 };
 export const natural: Photo = {
-  clip: "Horizontal wood",
+  clip: "Wood binder",
   place: "Center",
   size: 1,
   border: 0.024,
@@ -216,6 +217,7 @@ export type Settings = {
   style: Style;
   partial: boolean;
   photo: Photo;
+  clipDefaults: 2;
   auto: boolean;
   angle: number;
   quality: boolean;
@@ -239,6 +241,7 @@ export const settings = (): Settings => ({
   style: { ...defaults },
   partial: false,
   photo: { ...natural },
+  clipDefaults: 2,
   auto: true,
   angle: 0,
   quality: false,
