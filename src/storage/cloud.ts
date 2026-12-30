@@ -1,5 +1,6 @@
 import type { BinTarget, BinEntry } from "./bin";
 import { Local } from "./local";
+import { importOnLogin } from "./devicePapers";
 import {
   type Asset,
   type Board,
@@ -13,7 +14,6 @@ import { detect } from "../features/media";
 type Remote = { id: string; name: string; revision: number };
 export type Account = { id: string; email: string };
 const limit = 3145728;
-const pendingKey = "secondbrain.copy";
 const refreshKey = "secondbrain.refresh";
 const mediaBatchSize = 8;
 
@@ -45,10 +45,6 @@ async function bounded<T, R>(
 }
 
 type Prepared = { value: Media; chunks: Map<string, Blob>; fresh: boolean };
-export function copyAfterLogin(account: string, board: string) {
-  sessionStorage.setItem(pendingKey, JSON.stringify({ account, board }));
-}
-
 async function hash(blob: Blob) {
   const bytes = new Uint8Array(
     await crypto.subtle.digest("SHA-256", await blob.arrayBuffer()),
@@ -452,52 +448,40 @@ export class Cloud extends Local {
     });
     return board;
   }
+  importMessage = "";
   async start() {
+    this.ensureOpen();
+    try {
+      const count = await importOnLogin(this);
+      if (count)
+        this.importMessage =
+          count === 1
+            ? "1 local paper copied to your account"
+            : count + " local papers copied to your account";
+    } catch {
+      this.importMessage =
+        "Local copy incomplete. Originals are under On this device. Reload to retry.";
+    }
+    this.ensureOpen();
     const latest = await this.latest();
     const cached = latest ? await super.getBoard(latest) : undefined;
     try {
       this.ensureOpen();
-      let copy: { account: string; board: string } | undefined;
       let refresh = true;
       try {
-        const intent = sessionStorage.getItem(pendingKey);
-        copy = intent ? JSON.parse(intent) : undefined;
         refresh =
           sessionStorage.getItem(refreshKey) ===
           JSON.stringify([this.account.id, latest]);
       } catch {
         /* unreliable intent storage: preserve network-first */
       }
-      if (cached && copy?.account !== this.account.id && !refresh) {
+      if (cached && !refresh) {
         this.active = cached.id;
         // Editor.start calls sync after opening/flushing the local session.
         // That sync indexes only; it does not replace the active document.
         return cached;
       }
       await this.index();
-      if (copy?.account === this.account.id && !this.closed) {
-        const guest = new Local(() => {});
-        try {
-          const b = await guest.getBoard(copy.board);
-          if (!b) throw Error("Board not found");
-          for (const id of boardAssetIds(b)) {
-            this.ensureOpen();
-            const a = await guest.get(id);
-            if (!a) throw Error("Missing image");
-            this.ensureOpen();
-            await this.save(a);
-          }
-          const copied = reidentifyBoard(b);
-          const session = await guest.session(copy.board);
-          this.ensureOpen();
-          await this.saveBoard(copied, session);
-          this.ensureOpen();
-          sessionStorage.removeItem(pendingKey);
-          return copied;
-        } finally {
-          (await guest.db).close();
-        }
-      }
       const key =
         latest && (cached || this.remote.has(latest))
           ? latest

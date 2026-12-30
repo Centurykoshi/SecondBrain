@@ -38,7 +38,7 @@ export async function POST(req: Request) {
         headers,
         body: JSON.stringify({
           provider: "google",
-          callbackURL: new URL("/", url!).href,
+          callbackURL: new URL("/?signedIn=google", url!).href,
           errorCallbackURL: new URL("/?authError=google", url!).href,
           disableRedirect: true,
         }),

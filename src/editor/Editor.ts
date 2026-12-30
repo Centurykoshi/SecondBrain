@@ -201,6 +201,7 @@ export class Editor extends View {
           await this.open(b);
           if (cloud) {
             await this.flush();
+            if (cloud.importMessage) this.message(cloud.importMessage, cloud.importMessage.includes("incomplete"));
             void cloud.sync();
           }
         }

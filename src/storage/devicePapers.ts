@@ -11,53 +11,43 @@ const historyKey = "device-copies:v1";
 type History = Record<string, { id: string; revision: number }>;
 type Snapshot = { board: Board; revision: number; session?: Session };
 
-export async function deviceSummary(account: Local) {
-  const local = new Local(() => {});
-  const db = await local.db;
-  try {
-    const papers = await local.journal();
-    const projects: string[] = (await db.get("prefs", "projects:v1")) || [];
-    const history: History =
-      (await (await account.db).get("prefs", historyKey)) || {};
-    const changed = papers.filter(
-      (m) => history["#" + m.board.id]?.revision !== m.revision,
-    );
-    const first = papers[0];
-    const latest = await local.latest();
-    const meaningful =
-      papers.length > 1 ||
-      projects.length > 0 ||
-      (!!first &&
-        (first.board.name !== "Untitled" ||
-          !!first.board.project ||
-          first.board.pages.length > 1 ||
-          !!first.board.paperTrail?.length ||
-          !!first.board.storyFrames?.length ||
-          first.board.pages.some(
-            (p, i) =>
-              p.shapes.length ||
-              first.lists?.[i]?.length ||
-              p.name !== "Page 1",
-          )));
-    return {
-      latest: changed.find((m) => m.board.id === latest)?.board.id,
-      stamp: JSON.stringify([
-        papers.map((m) => [m.board.id, m.revision]),
-        projects,
-      ]),
-      count: papers.length,
-      changed: changed.length,
-      projects: projects.length,
-      meaningful,
-    };
-  } finally {
-    db.close();
-  }
+const intentKey = "secondbrain.login-import:v1";
+
+// Only the tab that completed a sign-in can start a transfer. A normal
+// account visit or a shared callback link must never upload local work.
+export function recordLogin(account?: string) {
+  sessionStorage.setItem(
+    intentKey,
+    JSON.stringify({ account, at: Date.now() }),
+  );
 }
 
-// Read the source without ever writing to it. Commit all copies and the
+export async function importOnLogin(account: Local) {
+  const raw = sessionStorage.getItem(intentKey);
+  if (!raw || !account.owner) return 0;
+  const intent = JSON.parse(raw);
+  if (!intent.account) {
+    if (
+      new URL(location.href).searchParams.get("signedIn") !== "google" ||
+      !Number.isFinite(intent.at) ||
+      Date.now() - intent.at > 30 * 60 * 1000
+    ) {
+      sessionStorage.removeItem(intentKey);
+      return 0;
+    }
+    recordLogin(account.owner);
+  } else if (intent.account !== account.owner) {
+    sessionStorage.removeItem(intentKey);
+    return 0;
+  }
+  const count = await copyDevicePapers(account);
+  sessionStorage.removeItem(intentKey);
+  return count;
+}
+
+// Reserve source IDs in guest preferences only. Commit all copies and the
 // per-account revision map in one transaction, including images and sessions.
-export async function copyDevicePapers(account: Local, only?: string) {
+export async function copyDevicePapers(account: Local) {
   if (!account.owner || account.volatile)
     throw Error("Account storage is unavailable.");
   const local = new Local(() => {});
@@ -69,11 +59,44 @@ export async function copyDevicePapers(account: Local, only?: string) {
     const assets = new Map<string, Asset>();
     const list = await local.journal();
     const latest = await local.latest();
+    const projects: string[] = (await source.get("prefs", "projects:v1")) || [];
+    const first = list[0];
+    // A new browser creates an empty starter paper even before the first edit.
+    if (
+      !projects.length &&
+      list.length === 1 &&
+      first.board.name === "Untitled" &&
+      !first.board.project &&
+      !first.board.labelColor &&
+      first.board.pages.length === 1 &&
+      !first.board.storyFrames?.length &&
+      !first.board.paperTrail?.length &&
+      first.board.pages[0].name === "Page 1" &&
+      !first.board.pages[0].shapes.length &&
+      !first.lists?.[0]?.length
+    )
+      return 0;
+
+    // Serialize first ownership across tabs. Other accounts on this browser
+    // must not silently inherit already claimed device papers or folder names.
+    const claim = source.transaction("prefs", "readwrite");
+    const owners: Record<string, string> =
+      (await claim.store.get("device-owners:v1")) || {};
+    for (const { board } of list) owners["p:" + board.id] ??= account.owner;
+    for (const name of projects) owners["f:" + name] ??= account.owner;
+    await claim.store.put(owners, "device-owners:v1");
+    await claim.done;
+    const folders = projects.filter(
+      (name) => owners["f:" + name] === account.owner,
+    );
     for (const {
       board: { id },
       revision,
     } of list) {
-      if ((only && id !== only) || history["#" + id]?.revision === revision)
+      if (
+        owners["p:" + id] !== account.owner ||
+        history["#" + id]?.revision === revision
+      )
         continue;
       const board = await local.getBoard(id);
       if (!board || local.revisions.get(id) !== revision)
@@ -87,11 +110,6 @@ export async function copyDevicePapers(account: Local, only?: string) {
       }
       papers.push({ board, revision, session: await local.session(id) });
     }
-    if (only && !papers.length)
-      throw Error("The local paper changed. Reopen this panel.");
-    const folders: string[] = only
-      ? papers.flatMap((p) => (p.board.project ? [p.board.project] : []))
-      : (await source.get("prefs", "projects:v1")) || [];
     const colors: Record<string, string> =
       (await source.get("prefs", "folderTints:v1")) || {};
     const tx = target.transaction(

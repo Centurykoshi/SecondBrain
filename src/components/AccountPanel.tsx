@@ -11,7 +11,7 @@ import {
   Eye,
   EyeOff,
 } from "lucide-react";
-import { copyDevicePapers, deviceSummary } from "../storage/devicePapers";
+import { recordLogin } from "../storage/devicePapers";
 import type { Editor } from "../editor/Editor";
 import s from "./Board.module.css";
 import a from "./AccountPanel.module.css";
@@ -77,7 +77,7 @@ export function AccountPanel({
   const [create, setCreate] = useState(false);
   const [reveal, setReveal] = useState(false);
   const [busy, setBusy] = useState<
-    "email" | "google" | "sync" | "copy" | "signout" | null
+    "email" | "google" | "sync" | "signout" | null
   >(null);
   const [error, setError] = useState(
     googleError
@@ -86,41 +86,6 @@ export function AccountPanel({
   );
   const cloud = e.cloud,
     status = e.state.sync;
-  const [device, setDevice] =
-    useState<Awaited<ReturnType<typeof deviceSummary>>>();
-  useLayoutEffect(() => {
-    if (!cloud) return;
-    let live = true;
-    void deviceSummary(cloud)
-      .then((result) => {
-        if (live) setDevice(result);
-      })
-      .catch(() => {
-        if (live)
-          setError("Could not read local papers. Check browser storage.");
-      });
-    return () => {
-      live = false;
-    };
-  }, [cloud]);
-  async function copy(only?: string) {
-    if (!cloud) return;
-    try {
-      if (!(await begin("copy"))) return;
-      if (e.failed || cloud.volatile)
-        throw Error("Save your account paper before copying.");
-      await copyDevicePapers(cloud, only);
-      location.replace("/");
-    } catch (err) {
-      fail(
-        err instanceof DOMException
-          ? Error(
-              "Copy failed. Check free space. Your local papers are unchanged.",
-            )
-          : err,
-      );
-    }
-  }
   const close = () => {
     if (!pending.current) {
       onGoogleErrorDismiss?.();
@@ -198,6 +163,10 @@ export function AccountPanel({
                   ? "Could not create an account. Check your email or try signing in."
                   : "Email or password did not match.",
         );
+      if (!cloud) {
+        const result = await response.json();
+        if (result.user?.id) recordLogin(result.user.id);
+      }
       reload();
     } catch (err) {
       fail(err);
@@ -227,7 +196,7 @@ export function AccountPanel({
         next.password
       )
         throw Error("Could not open Google sign-in. Try again.");
-      // The provider is reached only on explicit click. Guest data stays local.
+      recordLogin();
       location.assign(next.href);
     } catch (err) {
       fail(err);
@@ -289,9 +258,7 @@ export function AccountPanel({
       <p className={a.subtitle} id="account-subtitle">
         {cloud
           ? "Keep your boards and images in sync across your devices."
-          : create
-            ? "Make your ideas available across devices."
-            : "Sign in to access your boards on any device."}
+          : "Signing in automatically copies local papers and folders to your account. Originals stay in this browser."}
       </p>
       {error && (
         <p className={a.error} role="alert">
@@ -309,13 +276,8 @@ export function AccountPanel({
               <HardDrive size={16} /> On this device
             </strong>
             <p className={a.caption}>
-              {device
-                ? device.count +
-                  (device.count === 1 ? " local paper" : " local papers") +
-                  " in this browser. "
-                : ""}
-              Open your local workspace without signing out. Copying keeps the
-              originals here and syncs separate copies to the account above.
+              Your original local papers are still available without signing
+              out.
             </p>
             <button
               disabled={!!busy}
@@ -323,32 +285,6 @@ export function AccountPanel({
             >
               Open local workspace
             </button>
-            {device &&
-              (device.changed > 0 ||
-                (device.count === 0 && device.projects > 0)) && (
-                <button disabled={!!busy} onClick={() => void copy()}>
-                  {busy === "copy"
-                    ? "Copying…"
-                    : !device.changed
-                      ? "Copy folders to account"
-                      : device.changed === device.count
-                        ? "Copy all to account"
-                        : "Copy new and edited papers"}
-                </button>
-              )}
-            {device?.latest && device.changed > 1 && (
-              <button
-                disabled={!!busy}
-                onClick={() => void copy(device.latest)}
-              >
-                Copy only the last local paper
-              </button>
-            )}
-            {device && device.count > 0 && !device.changed && (
-              <p className={a.caption}>
-                All current local papers have been copied.
-              </p>
-            )}
           </section>
           <div className={a.accountActions}>
             <button className={a.primary} disabled={!!busy} onClick={sync}>
@@ -376,16 +312,18 @@ export function AccountPanel({
             className={a.google}
             disabled={!!busy || !googleEnabled}
             onClick={google}
-            aria-describedby="google-note"
+            aria-describedby={
+              googleEnabled ? "account-subtitle" : "google-note"
+            }
           >
             <GoogleMark />{" "}
             {busy === "google" ? "Opening Google…" : "Continue with Google"}
           </button>
-          <p className={a.googleNote} id="google-note">
-            {googleEnabled
-              ? "Your local papers stay available after sign-in."
-              : "Google sign-in is not set up yet."}
-          </p>
+          {!googleEnabled && (
+            <p className={a.googleNote} id="google-note">
+              Google sign-in is not set up yet.
+            </p>
+          )}
           <div className={a.divider}>or use email</div>
           <form
             onSubmit={(ev) => {
