@@ -139,8 +139,7 @@ export function RecycleBin({
         </div>
       )}
       <p>
-        Items are automatically deleted after 30 days. You can restore them
-        until then.
+        You can restore items for 30 days before they’re automatically deleted.
       </p>
       {error && <p role="alert">{error}</p>}
       {!ready && !error && <p role="status">Checking papers…</p>}
@@ -166,7 +165,9 @@ export function RecycleBin({
           return (
             <section key={kind}>
               <h3>
-                {kind === "folder" ? "Folders" : "Documents"} · {group.length}
+                {kind === "folder" ? <Folder size={16} /> : <FileText size={16} />}
+                {kind === "folder" ? "Folders" : "Documents"}
+                <span>{group.length}</span>
               </h3>
               {!group.length && (
                 <p>No deleted {kind === "folder" ? "folders" : "documents"}</p>
@@ -182,11 +183,13 @@ export function RecycleBin({
                     )}
                     <div>
                       <strong>{item.name}</strong>
-                      <small>
+                      <small title={"Deletes " + expiry.toLocaleString()}>
                         {kind === "folder"
                           ? item.ids.length + " inside · "
                           : ""}
-                        Deletes{" "}
+                        {Math.ceil((item.deleted + retention - now) / 86400000) === 1
+                          ? "Less than a day left"
+                          : Math.ceil((item.deleted + retention - now) / 86400000) + " days left"}{" · "}
                         {expiry.toLocaleDateString(undefined, {
                           day: "numeric",
                           month: "short",

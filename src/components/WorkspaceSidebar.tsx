@@ -25,7 +25,6 @@ import {
   X,
   Keyboard,
   HardDrive,
-  ChevronsUpDown,
   PencilLine,
   SlidersHorizontal,
 } from "lucide-react";
@@ -812,13 +811,6 @@ export function WorkspaceSidebar({ e }: Props) {
           <NotebookPen className={s.logo} aria-hidden="true" />
           <strong>Second Brain</strong>
           <button
-            onClick={() => make()}
-            aria-label="Create paper"
-            title="New paper"
-          >
-            <SquarePen />
-          </button>
-          <button
             className={s.closeRail}
             aria-label="Close sidebar"
             onClick={() => e.toggleSidebar(false)}
@@ -826,14 +818,6 @@ export function WorkspaceSidebar({ e }: Props) {
             <X />
           </button>
         </div>
-        <button
-          className={s.workspaceLabel}
-          aria-expanded={!collapsed}
-          onClick={() => fold(!collapsed)}
-        >
-          My workspace <ChevronsUpDown />
-        </button>
-        <div className={s.rule} />
         <div className={s.railTools}>
           {mode === "search" ? (
             <div className={s.find}>
@@ -842,7 +826,7 @@ export function WorkspaceSidebar({ e }: Props) {
                 autoFocus
                 type="search"
                 value={query}
-                placeholder="Search boards"
+                placeholder="Search papers"
                 aria-label="Search boards"
                 onChange={(ev) => filter(ev.target.value)}
                 onKeyDown={(ev) => {
@@ -862,6 +846,8 @@ export function WorkspaceSidebar({ e }: Props) {
             </div>
           ) : (
             <button
+              className={s.searchButton}
+              aria-label="Search…"
               title={e.hint("searchAll", "Find anything")}
               onClick={() => {
                 menu("searchAll");
@@ -870,6 +856,7 @@ export function WorkspaceSidebar({ e }: Props) {
             >
               <Search />
               Search…
+              {e.shortcut("searchAll") && <kbd aria-hidden="true">{e.shortcut("searchAll")}</kbd>}
             </button>
           )}
           <button onClick={() => make()}>
@@ -883,9 +870,6 @@ export function WorkspaceSidebar({ e }: Props) {
           >
             <Inbox />
             Paper Trail
-          </button>
-          <button disabled={busy} onClick={()=>{show("");setPalette("");setBin("list")}}>
-            <Trash2 /> Bin
           </button>
           <button
             aria-expanded={mode === "manage"}
@@ -933,6 +917,13 @@ export function WorkspaceSidebar({ e }: Props) {
           )}
         </div>
         <div className={s.rule} />
+        <button
+          className={s.workspaceLabel}
+          aria-expanded={!collapsed}
+          onClick={() => fold(!collapsed)}
+        >
+          My workspace <ChevronDown className={s.trailing} />
+        </button>
         <div className={s.files} aria-label="Recent boards" data-paper-list="">
           {!collapsed && (
             <>
@@ -1155,20 +1146,28 @@ export function WorkspaceSidebar({ e }: Props) {
                   {row(b)}
                 </div>
               ))}
-              {!items.length && <p>No matching boards</p>}
+              {!items.length && <p>No matching papers</p>}
             </>
           )}
         </div>
         <div className={s.rule} />
         <footer>
+          <button disabled={busy} title="Restore deleted items" onClick={() => {
+            show("");
+            setPalette("");
+            setBin("list");
+          }}>
+            <Trash2 /> Bin
+          </button>
+          <div className={s.footerTools}>
           <button aria-label="Settings" onClick={() => menu("settings")}>
             <Settings />
             Settings
           </button>
-          <button onClick={() => menu("help")}>
+          <button aria-label="Keyboard shortcuts" title="Keyboard shortcuts" onClick={() => menu("help")}>
             <Keyboard />
-            Keyboard shortcuts
           </button>
+          </div>
           {e.accountsEnabled ? (
             <AccountButton e={e} />
           ) : (
