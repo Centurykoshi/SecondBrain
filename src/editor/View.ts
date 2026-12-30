@@ -390,11 +390,17 @@ export class View extends Document {
   };
   rotationHandle(r: Rect) {
     const item = this.ids.size === 1 ? this.selected[0] : undefined;
-    const tape = item?.photo && item.photo.clip !== "None"
-      ? tapeBounds(item.w, item.h, item.photo)
-      : undefined;
+    const tape =
+      item?.photo && item.photo.clip !== "None"
+        ? tapeBounds(item.w, item.h, item.photo)
+        : undefined;
     const clearance = tape
-      ? Math.max(0, tape.height / 2 + tape.width * Math.abs(Math.sin(tape.angle)) / 2 - tape.y)
+      ? Math.max(
+          0,
+          tape.height / 2 +
+            (tape.width * Math.abs(Math.sin(tape.angle))) / 2 -
+            tape.y,
+        )
       : 0;
     return { x: middle(r).x, y: r.y - clearance - 24 / this.cam.zoom };
   }
@@ -577,6 +583,46 @@ export class View extends Document {
     } finally {
       if (created) await repo.remove(created).catch(() => {});
     }
+  }
+  editTrail(id: string, input: Pick<TrailInput, "title" | "note" | "source">) {
+    if (!this.ready || this.failed || this.repo.volatile)
+      throw Error("Storage is unavailable.");
+    const item = this.trail.find((r) => r.id === id);
+    if (!item) throw Error("That reference is no longer available.");
+    const raw = input.source || "";
+    const source = raw.trim() ? normalizeReferenceUrl(raw) : undefined;
+    if (
+      (raw.trim() && !source) ||
+      /[\u0000-\u001f\u007f]/.test(raw) ||
+      (item.kind === "link" && !source)
+    )
+      throw Error("Enter a valid http or https address without credentials.");
+    const ref = referenceSchema.parse({
+      id: item.id,
+      title: input.title.trim() || item.title,
+      note: input.note.trim(),
+      source,
+      created: item.created,
+    });
+    const result = trailItemSchema.parse({ ...item, ...ref });
+    const items = this.trail.map((r) => (r.id === id ? result : r));
+    const changed: Shape[] = [];
+    const pages = this.board.pages.map((p) => {
+      if (!p.shapes.some((s) => s.reference?.id === id)) return p;
+      return {
+        ...p,
+        shapes: p.shapes.map((s) => {
+          if (s.reference?.id !== id) return s;
+          // Update provenance only; placed note content may have been edited independently.
+          const next = { ...s, reference: ref };
+          if (p.id === this.pid) changed.push(next);
+          return next;
+        }),
+      };
+    });
+    this.commit(pages, Array.from(this.ids), this.pid, "", changed, {
+      paperTrail: items,
+    });
   }
   removeTrail(id: string) {
     if (this.trail.some((r) => r.id === id))

@@ -9,6 +9,8 @@ import {
   Check,
   Inbox,
   GripVertical,
+  ClipboardPaste,
+  Pencil,
 } from "lucide-react";
 import type { Editor } from "../editor/Editor";
 import {
@@ -16,7 +18,30 @@ import {
   type Reference,
   type TrailItem,
 } from "../editor/model";
+import {
+  fromClipboard,
+  fromTransfer,
+  quickCapture,
+  imageLabel,
+  linkLabel,
+  type QuickPayload,
+} from "../features/trailCapture";
 import s from "./PaperTrail.module.css";
+
+const editable = (target: EventTarget | null) =>
+  target instanceof HTMLElement &&
+  !!target.closest("input,select,textarea,[contenteditable=true]");
+const supportedTransfer = (data: DataTransfer) =>
+  data.files.length > 0 ||
+  Array.from(data.types).some((t) =>
+    [
+      "Files",
+      "text/plain",
+      "text/uri-list",
+      "text/html",
+      "application/x-secondbrain-trail",
+    ].includes(t),
+  );
 
 function SourceLink({ value }: { value?: string }) {
   const url = value && normalizeReferenceUrl(value);
@@ -79,6 +104,10 @@ function ReferenceDetails({ reference }: { reference: Reference }) {
 export function PaperTrail({ e }: { e: Editor }) {
   const [draft, setDraft] = useState(false),
     [kind, setKind] = useState<TrailItem["kind"]>("note");
+  const [editing, setEditing] = useState<TrailItem>(),
+    [dragging, setDragging] = useState(false),
+    [feedback, setFeedback] = useState("");
+  const quickTarget = useRef<HTMLDivElement>(null);
   const [busy, setBusy] = useState(false),
     [placing, setPlacing] = useState("");
   const [error, setError] = useState(""),
@@ -96,43 +125,126 @@ export function PaperTrail({ e }: { e: Editor }) {
   }, [board]);
   useEffect(() => {
     if (draft) openButton.current?.focus();
-  }, [draft]);
+  }, [draft, editing?.id]);
+  useEffect(() => {
+    quickTarget.current?.focus({ preventScroll: true });
+  }, [board]);
   const pending = e.trail.filter((r) => !e.trailPlaced(r.id)).length;
   const closeDraft = () => {
     controller.current?.abort();
     setDraft(false);
+    setEditing(undefined);
     setError("");
     setBusy(false);
   };
-  async function capture(ev: React.FormEvent<HTMLFormElement>) {
-    ev.preventDefault();
-    if (busy) return;
-    const data = new FormData(ev.currentTarget);
+  async function quick(load: () => QuickPayload | Promise<QuickPayload>) {
+    if (!e.ready || e.failed || e.repo?.volatile) return;
+    if (controller.current || busy) {
+      setError("Finish the current capture first.");
+      return;
+    }
     const abort = (controller.current = new AbortController());
-    const image = data.get("image");
+    const expectedBoard = e.board.id,
+      repo = e.repo;
     setBusy(true);
     setError("");
+    setFeedback("");
     try {
-      await e.captureTrail(
-        {
-          kind,
-          title: String(data.get("title") ?? ""),
-          note: String(data.get("note") ?? ""),
-          source: String(data.get("source") ?? ""),
-        },
-        image instanceof File && image.size ? image : undefined,
-        abort.signal,
-      );
-      if (!abort.signal.aborted && active.current) {
-        setDraft(false);
-        setKind("note");
+      const batch = quickCapture(await load());
+      let saved = 0;
+      const failures: string[] = [];
+      for (const entry of batch.entries) {
+        if (
+          abort.signal.aborted ||
+          !active.current ||
+          e.board.id !== expectedBoard ||
+          e.repo !== repo
+        )
+          break;
+        try {
+          await e.captureTrail(entry.input, entry.file, abort.signal);
+          saved++;
+        } catch (err) {
+          if (!abort.signal.aborted)
+            failures.push(
+              err instanceof Error ? err.message : "Could not save reference.",
+            );
+        }
+      }
+      if (
+        !abort.signal.aborted &&
+        active.current &&
+        e.board.id === expectedBoard &&
+        e.repo === repo
+      ) {
+        if (saved)
+          setFeedback(
+            saved === 1
+              ? "Added to Paper Trail."
+              : "Added " + saved + " references.",
+          );
+        if (batch.warning)
+          setFeedback((v) => [v, batch.warning].filter(Boolean).join(" "));
+        if (failures.length) setError(Array.from(new Set(failures)).join(" "));
       }
     } catch (err) {
       if (!abort.signal.aborted && active.current)
         setError(
           err instanceof Error
             ? err.message
-            : "Could not capture this reference.",
+            : "Could not capture clipboard contents.",
+        );
+    } finally {
+      if (controller.current === abort) {
+        controller.current = null;
+        if (active.current) setBusy(false);
+      }
+    }
+  }
+  async function capture(ev: React.FormEvent<HTMLFormElement>) {
+    ev.preventDefault();
+    if (busy || controller.current) return;
+    const data = new FormData(ev.currentTarget);
+    const abort = (controller.current = new AbortController());
+    const image = data.get("image");
+    const file = image instanceof File && image.size ? image : undefined;
+    const source = String(data.get("source") ?? "");
+    const note = String(data.get("note") ?? "");
+    const title =
+      String(data.get("title") ?? "").trim() ||
+      editing?.title ||
+      (file
+        ? imageLabel(file.name)
+        : source.trim()
+          ? linkLabel(source)
+          : "Thought");
+    setBusy(true);
+    setError("");
+    setFeedback("");
+    try {
+      if (editing) e.editTrail(editing.id, { title, note, source });
+      else {
+        if (
+          kind === "note" &&
+          !String(data.get("title") ?? "").trim() &&
+          !note.trim() &&
+          !source.trim()
+        )
+          throw Error("Paste a thought or add some text.");
+        await e.captureTrail({ kind, title, note, source }, file, abort.signal);
+      }
+      if (!abort.signal.aborted && active.current) {
+        setDraft(false);
+        setEditing(undefined);
+        setKind("note");
+        setFeedback(
+          editing ? "Reference details updated." : "Added to Paper Trail.",
+        );
+      }
+    } catch (err) {
+      if (!abort.signal.aborted && active.current)
+        setError(
+          err instanceof Error ? err.message : "Could not save reference.",
         );
     } finally {
       if (controller.current === abort) {
@@ -174,8 +286,51 @@ export function PaperTrail({ e }: { e: Editor }) {
       className={s.panel}
       data-popup=""
       aria-label="Paper Trail"
+      onPaste={(ev) => {
+        if (editable(ev.target) || !supportedTransfer(ev.clipboardData)) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        try {
+          const payload = fromTransfer(ev.clipboardData);
+          void quick(() => payload);
+        } catch {
+          setError("Clipboard data could not be read. Try pasting again.");
+        }
+      }}
+      onDragOver={(ev) => {
+        if (editable(ev.target) || !supportedTransfer(ev.dataTransfer)) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        ev.dataTransfer.dropEffect = "copy";
+        setDragging(true);
+      }}
+      onDragLeave={(ev) => {
+        if (
+          !(ev.relatedTarget instanceof Node) ||
+          !ev.currentTarget.contains(ev.relatedTarget)
+        )
+          setDragging(false);
+      }}
+      onDrop={(ev) => {
+        setDragging(false);
+        if (editable(ev.target) || !supportedTransfer(ev.dataTransfer)) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        if (ev.dataTransfer.types.includes("application/x-secondbrain-trail"))
+          return;
+        try {
+          const payload = fromTransfer(ev.dataTransfer);
+          void quick(() => payload);
+        } catch {
+          setError(
+            "Drop data could not be read. Try dropping a local image file.",
+          );
+        }
+      }}
       onKeyDown={(ev) => {
         ev.stopPropagation();
+        if (ev.nativeEvent.isComposing || ev.nativeEvent.keyCode === 229)
+          return;
         if (ev.key === "Escape") {
           ev.preventDefault();
           if (draft) closeDraft();
@@ -188,9 +343,7 @@ export function PaperTrail({ e }: { e: Editor }) {
           <h2>
             Paper Trail <small>{pending} waiting</small>
           </h2>
-          <p>
-            Catch ideas here, then place them on the current paper when ready.
-          </p>
+          <p>Drop or paste ideas now. Add context when you want.</p>
         </div>
         <button
           type="button"
@@ -204,28 +357,83 @@ export function PaperTrail({ e }: { e: Editor }) {
         <ReferenceDetails reference={e.selected[0].reference} />
       )}
       <div className={s.capture}>
-        {draft ? (
-          <form onSubmit={capture} className={s.form}>
-            <label>
-              Type
-              <select
-                aria-label="Reference type"
-                value={kind}
-                onChange={(ev) => setKind(ev.target.value as TrailItem["kind"])}
-                disabled={busy}
+        <div
+          ref={quickTarget}
+          tabIndex={0}
+          role="region"
+          aria-label="Paste or drop a reference"
+          className={s.dropTarget + (dragging ? " " + s.dragging : "")}
+          onClick={(ev) => {
+            if (ev.target === ev.currentTarget) quickTarget.current?.focus();
+          }}
+        >
+          <div className={s.quickTitle}>
+            <ClipboardPaste aria-hidden="true" /> Paste or drop here
+          </div>
+          <small>Images, text or links · Ctrl/⌘+V</small>
+          <div className={s.quickActions}>
+            <button
+              type="button"
+              className={s.primary}
+              onClick={() => void quick(fromClipboard)}
+              disabled={busy || !e.ready || !!e.failed || e.repo?.volatile}
+            >
+              Paste
+            </button>
+            {!draft && (
+              <button
+                type="button"
+                disabled={busy || !e.ready || !!e.failed || e.repo?.volatile}
+                onClick={() => {
+                  setKind("note");
+                  setError("");
+                  setEditing(undefined);
+                  setDraft(true);
+                }}
               >
-                <option value="note">Thought / text</option>
-                <option value="link">Web link</option>
-                <option value="image">Local image</option>
-              </select>
-            </label>
+                Add details
+              </button>
+            )}
+            {busy && !draft && (
+              <button type="button" onClick={() => controller.current?.abort()}>
+                Cancel
+              </button>
+            )}
+          </div>
+        </div>
+        {draft ? (
+          <form
+            key={editing?.id || "new"}
+            onSubmit={capture}
+            className={s.form}
+          >
+            {editing && (
+              <small>Edit capture details (placed artwork is unchanged)</small>
+            )}
+            {!editing && (
+              <label>
+                Type
+                <select
+                  aria-label="Reference type"
+                  value={kind}
+                  onChange={(ev) =>
+                    setKind(ev.target.value as TrailItem["kind"])
+                  }
+                  disabled={busy}
+                >
+                  <option value="note">Thought / text</option>
+                  <option value="link">Web link</option>
+                  <option value="image">Local image</option>
+                </select>
+              </label>
+            )}
             <label>
               Title
               <input
                 ref={openButton}
                 name="title"
-                placeholder="What do you want to keep?"
-                required
+                placeholder="Optional label"
+                defaultValue={editing?.title ?? ""}
                 maxLength={120}
                 disabled={busy}
               />
@@ -234,7 +442,8 @@ export function PaperTrail({ e }: { e: Editor }) {
               Your note
               <textarea
                 name="note"
-                placeholder="Why does this matter?"
+                placeholder="Optional context"
+                defaultValue={editing?.note ?? ""}
                 maxLength={4000}
                 rows={3}
                 disabled={busy}
@@ -246,12 +455,13 @@ export function PaperTrail({ e }: { e: Editor }) {
                 name="source"
                 type="url"
                 placeholder="https://…"
+                defaultValue={editing?.source ?? ""}
                 maxLength={2048}
                 disabled={busy}
                 required={kind === "link"}
               />
             </label>
-            {kind === "image" && (
+            {kind === "image" && !editing && (
               <label>
                 Image
                 <input
@@ -268,23 +478,20 @@ export function PaperTrail({ e }: { e: Editor }) {
                 {busy ? "Cancel import" : "Cancel"}
               </button>
               <button type="submit" className={s.primary} disabled={busy}>
-                {busy ? "Saving…" : "Save to trail"}
+                {busy ? "Saving…" : editing ? "Save details" : "Save to trail"}
               </button>
             </div>
           </form>
-        ) : (
-          <button
-            type="button"
-            className={s.primary + " " + s.create}
-            disabled={!e.ready || !!e.failed || e.repo?.volatile}
-            onClick={() => {
-              setKind("note");
-              setError("");
-              setDraft(true);
-            }}
-          >
-            <Plus /> Capture reference
-          </button>
+        ) : null}
+        {busy && !draft && (
+          <p className={s.feedback} role="status">
+            Adding references…
+          </p>
+        )}
+        {feedback && (
+          <p className={s.feedback} role="status">
+            {feedback}
+          </p>
         )}
         {error && (
           <p className={s.error} role="alert">
@@ -298,8 +505,8 @@ export function PaperTrail({ e }: { e: Editor }) {
             <Inbox aria-hidden="true" />
             <strong>Nothing to sort yet</strong>
             <p>
-              Save a thought, link or local image. Your existing board stays
-              exactly as it is.
+              Paste a thought, drop an image, or keep a link. Add details
+              whenever you need.
             </p>
           </div>
         )}
@@ -352,6 +559,21 @@ export function PaperTrail({ e }: { e: Editor }) {
                     <Plus />
                   </button>
                 )}
+                <button
+                  type="button"
+                  disabled={busy}
+                  aria-label={"Edit " + item.title + " details"}
+                  title="Edit details"
+                  onClick={() => {
+                    setEditing(item);
+                    setKind(item.kind);
+                    setError("");
+                    setFeedback("");
+                    setDraft(true);
+                  }}
+                >
+                  <Pencil />
+                </button>
                 <button
                   type="button"
                   onClick={() => e.removeTrail(item.id)}

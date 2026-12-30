@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import { readFileSync } from "node:fs";
 import type { Editor } from "../../src/editor/Editor";
 declare global {
   interface Window {
@@ -27,7 +28,7 @@ async function capture(
   file = photo,
 ) {
   const trail = p.getByLabel("Paper Trail", { exact: true });
-  await button(p, "Capture reference").click();
+  await button(p, "Add details").click();
   await trail.getByLabel("Reference type").selectOption(kind);
   await trail.getByLabel("Title", { exact: true }).fill(title);
   await trail.getByLabel("Your note", { exact: true }).fill(note);
@@ -172,7 +173,7 @@ test("reject unsafe links/invalid file and maintain mobile/dark controls", async
   await p.setViewportSize({ width: 390, height: 844 });
   await ready(p);
   await openTrail(p);
-  await button(p, "Capture reference").click();
+  await button(p, "Add details").click();
   const trail = p.getByLabel("Paper Trail", { exact: true });
   await trail.getByLabel("Reference type").selectOption("link");
   await trail.getByLabel("Title", { exact: true }).fill("Unsafe");
@@ -181,7 +182,7 @@ test("reject unsafe links/invalid file and maintain mobile/dark controls", async
   await expect(trail.getByRole("alert")).toContainText("without credentials");
   await button(p, "Cancel").click();
   expect(await p.evaluate(() => window.paperboard.trail.length)).toBe(0);
-  await button(p, "Capture reference").click();
+  await button(p, "Add details").click();
   await trail.getByLabel("Reference type").selectOption("image");
   await trail.getByLabel("Title", { exact: true }).fill("Broken image");
   await trail.getByLabel("Image", { exact: true }).setInputFiles({
@@ -308,4 +309,269 @@ test("placed reference behaves as a normal crop-editable photo, can be deleted a
   await p.getByLabel("Infinite canvas").focus();
   await p.keyboard.press("Escape");
   await expect(p.getByLabel("Paper Trail", { exact: true })).toBeHidden();
+});
+
+async function trayDrop(
+  p: Page,
+  payload: {
+    text?: string;
+    html?: string;
+    uri?: string;
+    files?: { name: string; type: string; bytes: string }[];
+  },
+) {
+  await p.evaluate((payload) => {
+    const node = document.querySelector(
+      '[aria-label="Paste or drop a reference"]',
+    )!;
+    const dt = new DataTransfer();
+    if (payload.text) dt.setData("text/plain", payload.text);
+    if (payload.html) dt.setData("text/html", payload.html);
+    if (payload.uri) dt.setData("text/uri-list", payload.uri);
+    for (const f of payload.files || [])
+      dt.items.add(
+        new File(
+          [Uint8Array.from(atob(f.bytes), (c) => c.charCodeAt(0))],
+          f.name,
+          { type: f.type },
+        ),
+      );
+    node.dispatchEvent(
+      new DragEvent("dragover", {
+        dataTransfer: dt,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    node.dispatchEvent(
+      new DragEvent("drop", {
+        dataTransfer: dt,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  }, payload);
+}
+
+test("direct clipboard and external drop capture without mandatory form, optional metadata and native canvas paste", async ({
+  page: p,
+  context,
+  browser,
+}) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const requests: string[] = [];
+  p.on("request", (r) => {
+    if (
+      !r.url().startsWith("http://127.0.0.1:") &&
+      !r.url().startsWith("blob:")
+    )
+      requests.push(r.url());
+  });
+  await ready(p);
+  await openTrail(p);
+  const tray = p.getByLabel("Paper Trail", { exact: true });
+  const target = tray.getByLabel("Paste or drop a reference", { exact: true });
+  await expect(target).toBeVisible();
+  await expect(tray.getByLabel("Title", { exact: true })).toBeHidden();
+  await p.evaluate(() =>
+    navigator.clipboard.writeText(
+      "Sketch thought\nKeep the silhouette simple.",
+    ),
+  );
+  await target.focus();
+  await p.keyboard.press("Control+V");
+  await expect(
+    tray.getByRole("heading", { name: "Sketch thought", exact: true }),
+  ).toBeVisible();
+  await p.evaluate(() =>
+    navigator.clipboard.writeText("https://example.com/source"),
+  );
+  await target.focus();
+  await p.keyboard.press("Control+V");
+  await expect(
+    tray.getByRole("heading", { name: "example.com · source", exact: true }),
+  ).toBeVisible();
+  await p.evaluate(() =>
+    navigator.clipboard.writeText("Explicit Paste button capture"),
+  );
+  await button(p, "Paste").click();
+  await expect(
+    tray.getByRole("heading", {
+      name: "Explicit Paste button capture",
+      exact: true,
+    }),
+  ).toBeVisible();
+  // Real Chromium clipboard stores a locally synthesized PNG; no external URL or user image.
+  await p.evaluate(async () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 64;
+    canvas.height = 48;
+    const c = canvas.getContext("2d")!;
+    c.fillStyle = "#ddaa55";
+    c.fillRect(0, 0, 64, 48);
+    const blob = await new Promise<Blob>((resolve, reject) =>
+      canvas.toBlob(
+        (b) => (b ? resolve(b) : reject(Error("PNG unavailable"))),
+        "image/png",
+      ),
+    );
+    await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+  });
+  await target.focus();
+  await p.keyboard.press("Control+V");
+  await expect
+    .poll(() =>
+      p.evaluate(
+        () => window.paperboard.trail.filter((r) => r.kind === "image").length,
+      ),
+    )
+    .toBe(1);
+  // Browser-native drop with local fixture bytes. A URL accompanying the image is provenance, not a duplicate item.
+  const bytes = readFileSync(photo).toString("base64");
+  await trayDrop(p, {
+    files: [{ name: "Warm flower.jpg", type: "image/jpeg", bytes }],
+    uri: "https://example.com/flower",
+  });
+  await expect(
+    tray.getByRole("heading", { name: "Warm flower", exact: true }),
+  ).toBeVisible();
+  await trayDrop(p, {
+    files: [
+      {
+        name: "Warm flower second.jpg",
+        type: "application/octet-stream",
+        bytes,
+      },
+    ],
+  });
+  await expect(
+    tray.getByRole("heading", { name: "Warm flower second", exact: true }),
+  ).toBeVisible();
+  const media = await p.evaluate(() =>
+    window.paperboard.trail
+      .filter((r) => r.title.startsWith("Warm flower"))
+      .map((r) => r.asset),
+  );
+  expect(media[0]).toBe(media[1]);
+  await trayDrop(p, {
+    html: '<img src="https://example.com/remote.png">',
+    uri: "https://example.com/remote.png",
+  });
+  await expect(
+    tray.getByText("Image address saved as a link.", { exact: false }),
+  ).toBeVisible();
+  expect(
+    await p.evaluate(
+      () =>
+        window.paperboard.trail.find(
+          (r) => r.source === "https://example.com/remote.png",
+        )?.kind,
+    ),
+  ).toBe("link");
+  await trayDrop(p, {
+    files: [
+      { name: "unsafe.svg", type: "image/svg+xml", bytes: "PHN2Zz48L3N2Zz4=" },
+    ],
+  });
+  await expect(tray.getByRole("alert")).toContainText("JPEG");
+  await p.evaluate(() => navigator.clipboard.writeText("x".repeat(4001)));
+  await target.focus();
+  await p.keyboard.press("Control+V");
+  await expect(tray.getByRole("alert")).toContainText("4,000");
+  expect(await p.evaluate(() => window.paperboard.shapes.length)).toBe(0);
+  const count = await p.evaluate(() => window.paperboard.trail.length);
+  await button(p, "Edit Warm flower details").click();
+  await p.evaluate(() =>
+    navigator.clipboard.writeText("Optional note, pasted in its own field."),
+  );
+  await tray.getByLabel("Your note", { exact: true }).focus();
+  await p.keyboard.press("Control+V");
+  await expect(tray.getByLabel("Your note", { exact: true })).toHaveValue(
+    "Optional note, pasted in its own field.",
+  );
+  await button(p, "Save details").click();
+  expect(await p.evaluate(() => window.paperboard.trail.length)).toBe(count);
+  expect(
+    await p.evaluate(
+      () =>
+        window.paperboard.trail.find((r) => r.title === "Warm flower")?.note,
+    ),
+  ).toBe("Optional note, pasted in its own field.");
+  await p.screenshot({ path: "evidence/paper-trail-quick-capture.png" });
+  await button(p, "Close Paper Trail").click();
+  await p.evaluate(() => navigator.clipboard.writeText("Native canvas paste"));
+  await p.getByLabel("Infinite canvas").focus();
+  await p.keyboard.press("Control+V");
+  await expect
+    .poll(() =>
+      p.evaluate(() =>
+        window.paperboard.shapes.some((s) => s.text === "Native canvas paste"),
+      ),
+    )
+    .toBe(true);
+  expect(await p.evaluate(() => window.paperboard.trail.length)).toBe(count);
+  await p.evaluate(() => window.paperboard.flush());
+  await p.reload();
+  await p.waitForFunction(() => window.paperboard?.ready);
+  await openTrail(p);
+  expect(await p.evaluate(() => window.paperboard.trail.length)).toBe(count);
+  await button(p, "Close Paper Trail").click();
+  await button(p, "Share").click();
+  const download = p.waitForEvent("download");
+  await button(p, "Editable backup").click();
+  const file = await (await download).path();
+  const fresh = await browser.newPage();
+  await ready(fresh);
+  await fresh.locator("input[accept*=paperboard]").setInputFiles(file!);
+  await fresh.waitForFunction(() =>
+    window.paperboard.board.name.includes("restored"),
+  );
+  const restored = await fresh.evaluate(() => ({
+    count: window.paperboard.trail.length,
+    refs: window.paperboard.trail
+      .filter((r) => r.title.startsWith("Warm flower"))
+      .map((r) => r.asset),
+    note: window.paperboard.trail.find((r) => r.title === "Warm flower")?.note,
+    canvas: window.paperboard.shapes.some(
+      (s) => s.text === "Native canvas paste",
+    ),
+  }));
+  expect(restored.count).toBe(count);
+  expect(restored.refs[0]).toBe(restored.refs[1]);
+  expect(restored.note).toBe("Optional note, pasted in its own field.");
+  expect(restored.canvas).toBe(true);
+  expect(requests).toEqual([]);
+  await fresh.close();
+});
+
+test("narrow dark tray accepts direct synthetic clipboard text without metadata form", async ({
+  page: p,
+}) => {
+  await p.setViewportSize({ width: 390, height: 844 });
+  await ready(p);
+  await openTrail(p);
+  const tray = p.getByLabel("Paper Trail", { exact: true });
+  const target = tray.getByLabel("Paste or drop a reference", { exact: true });
+  await p.evaluate(() => window.paperboard.pref({ theme: "Dark" }));
+  await target.focus();
+  await p.evaluate(() => {
+    const dt = new DataTransfer();
+    dt.setData("text/plain", "Mobile direct capture");
+    document
+      .querySelector('[aria-label="Paste or drop a reference"]')!
+      .dispatchEvent(
+        new ClipboardEvent("paste", {
+          clipboardData: dt,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+  });
+  await expect(
+    tray.getByRole("heading", { name: "Mobile direct capture", exact: true }),
+  ).toBeVisible();
+  await expect(tray.getByLabel("Title", { exact: true })).toBeHidden();
+  await p.screenshot({ path: "evidence/paper-trail-quick-mobile-dark.png" });
+  await button(p, "Place Mobile direct capture on paper").click();
+  await expect(tray).toBeHidden();
 });

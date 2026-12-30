@@ -269,3 +269,55 @@
     bottom: 58px;
   }
 }
+.dropTarget {
+  display: grid;
+  gap: 6px;
+  padding: 10px;
+  border: 1px dashed var(--line);
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--flat) 40%, var(--paper));
+  color: var(--ink);
+  cursor: text;
+}
+.dropTarget:focus-within,
+.dropTarget.dragging {
+  outline: 1.5px solid var(--blue);
+  outline-offset: 1px;
+  border-color: transparent;
+}
+.quickTitle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.quickTitle svg {
+  width: 16px;
+  height: 16px;
+}
+.dropTarget small {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.4;
+}
+.quickActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.quickActions button {
+  min-height: 29px;
+  height: 29px;
+  font-size: 12px;
+  padding: 0 9px;
+}
+.feedback {
+  margin: 5px 0 0;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+.capture .form {
+  margin-top: 6px;
+}
