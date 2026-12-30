@@ -6,6 +6,11 @@ import { useShallow } from "zustand/react/shallow";
 import { useStore } from "zustand";
 import {
   PanelLeft,
+  CloudCheck,
+  CloudOff,
+  HardDrive,
+  RefreshCw,
+  CircleAlert,
   CornerUpLeft,
   LayoutGrid,
   ChevronRight,
@@ -34,6 +39,36 @@ import { SavedViewsPanel } from "./SavedViewsPanel";
 import { SearchPanel } from "./SearchPanel";
 import { StoryboardTransport } from "./Storyboard";
 import s from "./Board.module.css";
+
+function SaveStatus({ e }: { e: Editor }) {
+  const { sync, status, edit } = e.state;
+  const failed = !!e.failed || e.repo?.volatile || status === "Unsaved";
+  const busy = !e.ready || status === "Saving…" || e.dirty;
+  const local = !e.account;
+  const label = failed ? "Unsaved" : !e.ready ? "Opening…" : edit ? "Editing" :
+    busy ? "Saving…" : local ? "Saved locally" : sync;
+  const active = ["Saving…", "Syncing…", "Connecting…", "Opening…"].includes(label);
+  const Icon = failed ? CircleAlert : active ? RefreshCw : local || edit ? HardDrive :
+    sync === "Synced" ? CloudCheck : CloudOff;
+  const hint = failed ? "Changes are unsaved. Use Share to save a backup." :
+    local ? "Autosaves on this device" + (e.accountsEnabled ? " · Sign in to sync" : "") :
+    "Open account and sync options";
+  return (
+    <button
+      className={s.saveStatus}
+      aria-label={label + " · " + hint}
+      title={label + " · " + hint}
+      onClick={() => {
+        if (failed) e.menu("share");
+        else if (e.accountsEnabled) e.menu("account");
+        else e.message("This workspace saves automatically on this device.");
+      }}
+    >
+      <Icon aria-hidden="true" className={active ? s.syncBusy : undefined} />
+      <span aria-live="polite">{label}</span>
+    </button>
+  );
+}
 
 function ZoomValue({ e }: { e: Editor }) {
   const zoom = useStore(e.ui, (state) => state.zoom);
@@ -234,6 +269,7 @@ export default function Workspace({
                   </div>
                 )}
               </div>
+              <SaveStatus e={e} />
               <button
                 className={s.share + " " + s.blue}
                 title="Share from this device"
@@ -346,7 +382,7 @@ export default function Workspace({
               a.target.value = "";
             }}
           />
-          {status && (
+          {status && (focused || walking || !["Saving…", "Unsaved"].includes(status)) && (
             <div className={s.status} role="status">
               {status}
             </div>

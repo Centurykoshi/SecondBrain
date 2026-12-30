@@ -38,22 +38,6 @@ function grain(c: CanvasRenderingContext2D) {
   return fibers;
 }
 
-export function noteGrain(
-  c: CanvasRenderingContext2D,
-  w: number,
-  h: number,
-  sheet?: Path2D,
-) {
-  const texture = grain(c);
-  if (!texture) return;
-  c.save();
-  c.globalAlpha *= 0.58;
-  c.fillStyle = texture;
-  if (sheet) c.fill(sheet);
-  else c.fillRect(0, 0, w, h);
-  c.restore();
-}
-
 // The sheet and its reverse meet along a slightly bowed diagonal crease.
 export function paperFold(
   { x, y, w, h }: Rect,

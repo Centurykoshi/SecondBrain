@@ -226,6 +226,8 @@ export class Document {
   schedule(doc = false) {
     if (!this.ready || this.repo?.volatile) return;
     this.dirty ||= doc;
+    if (doc && !this.failed && !this.busy && this.state.status !== "Saving…")
+      this.ui.setState({ status: "Saving…" });
     this.pending = true;
     clearTimeout(this.saveTimer);
     this.saveTimer = window.setTimeout(() => void this.flush(), doc ? 55 : 200);
@@ -248,7 +250,7 @@ export class Document {
         : this.repo.saveSession(this.board.id, this.session)
     )
       .then(() => {
-        this.ui.setState({ status: this.failed ? "Unsaved" : "" });
+        this.ui.setState({ status: this.failed ? "Unsaved" : this.dirty ? "Saving…" : "" });
       })
       .catch((err) => {
         this.dirty = true;

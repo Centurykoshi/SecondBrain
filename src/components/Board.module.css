@@ -1946,3 +1946,33 @@
   outline: 1.5px solid var(--ink);
   outline-offset: 2px;
 }
+
+.board .saveStatus {
+  position: absolute;
+  top: 9px;
+  right: 82px;
+  height: 32px;
+  padding: 0 8px;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  background: color-mix(in srgb, var(--canvas-bg) 94%, transparent);
+  color: var(--canvas-ink);
+}
+.saveStatus span {
+  max-width: 136px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.board .saveStatus svg { width: 16px; height: 16px; }
+.syncBusy { animation: syncSpin 1.2s linear infinite; }
+@keyframes syncSpin { to { transform: rotate(360deg); } }
+.board .surface .top { max-width: calc(100% - 273px); }
+@container (max-width: 720px) {
+  .board .saveStatus { width: 34px; min-width: 34px; right: 78px; }
+  .saveStatus span { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; }
+  .board .surface .top { max-width: calc(100% - 125px); }
+}
+@container (max-width: 400px) {
+  .board .surface .page { max-width: 44px; }
+}
