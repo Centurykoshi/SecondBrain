@@ -56,6 +56,7 @@ export const groups = {
   ],
   Workspace: [
     ["help", "Keyboard shortcuts", "Shift+/"],
+    ["searchAll", "Find anything", "Mod+K"],
     ["settings", "Settings"],
     ["backup", "Save backup", "Mod+S"],
     ["export", "Export PNG"],

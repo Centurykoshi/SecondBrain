@@ -671,7 +671,7 @@ export function WorkspaceSidebar({ e }: Props) {
           ) : (
             <button
               onClick={() => {
-                setMode("search");
+                menu("searchAll");
                 fold(false);
               }}
             >

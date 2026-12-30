@@ -1214,6 +1214,7 @@ export function Panels({ e }: Props) {
         k !== "account" &&
         k !== "help" &&
         k !== "savedViews" &&
+        k !== "searchAll" &&
         !showStyles && (
           <motion.section
             data-popup=""

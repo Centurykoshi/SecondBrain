@@ -493,6 +493,9 @@ export class Editor extends View {
       case "styles":
         this.ui.setState({ showStyles: !this.state.showStyles, popup: "" });
         break;
+      case "searchAll":
+        if (this.ready) this.menu("searchAll");
+        break;
       case "help":
       case "more":
       case "pages":

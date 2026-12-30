@@ -336,8 +336,9 @@ test("workspace changes files, keeps local drawings aligned, and hides extra con
   await p.getByLabel("New board name").press("Enter");
   await expect(btn(p, "Rename board")).toHaveText("Character Design");
   await btn(p, "Search…").click();
-  await p.getByRole("searchbox").fill("dahl");
-  await sidebar.getByText("Dahlia study", { exact: true }).click();
+  const find = p.getByRole("dialog", { name: "Find anything" });
+  await find.getByRole("combobox", { name: "Search workspace" }).fill("dahl");
+  await find.getByRole("option").filter({ hasText: "Dahlia study" }).click();
   await expect(btn(p, "Rename board")).toHaveText("Dahlia study");
   await btn(p, "draw").click();
   await expect(p.getByText("Thickness", { exact: true })).toHaveCount(0);

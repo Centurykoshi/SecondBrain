@@ -27,6 +27,7 @@ import { MotionConfig } from "motion/react";
 import { Editor } from "../editor/Editor";
 import { hasStyleContext, Panels, TextEdit } from "./Panels";
 import { SavedViewsPanel } from "./SavedViewsPanel";
+import { SearchPanel } from "./SearchPanel";
 import s from "./Board.module.css";
 
 const tools = [
@@ -235,6 +236,7 @@ export default function Workspace({
           <Panels e={e} />
           {popup === "account" && <AccountPanel e={e} />}
           {popup === "savedViews" && e.ready && <SavedViewsPanel e={e} />}
+          {popup === "searchAll" && e.ready && <SearchPanel e={e} />}
           {account && !e.ready && (
             <div className={s.loading}>Opening your workspace…</div>
           )}
