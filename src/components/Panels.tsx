@@ -1147,7 +1147,15 @@ export function Panels({ e }: Props) {
             )}
             {k === "zoom" && (
               <>
-                <button onClick={() => e.menu("savedViews")}>Saved views</button>
+                <button
+                  title={e.hint("savedViews", "Saved views")}
+                  onClick={() => e.menu("savedViews")}
+                >
+                  Saved views
+                  {e.shortcut("savedViews") && (
+                    <small>{e.shortcut("savedViews")}</small>
+                  )}
+                </button>
                 <button onClick={() => e.zoom(1.25)}>
                   Zoom in<small>{e.shortcut("zoomIn")}</small>
                 </button>

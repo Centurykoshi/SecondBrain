@@ -30,7 +30,7 @@ test("find across cached papers and jump to the exact note without modifying doc
     await e.flush();
     return { old, p, n: n.id };
   });
-  await page.keyboard.press("Control+k");
+  await page.keyboard.press("Control+f");
   const modal = page.getByRole("dialog", { name: "Find anything" });
   const input = modal.getByRole("combobox", { name: "Search workspace" });
   await expect(input).toBeFocused();
@@ -94,7 +94,7 @@ test("find across cached papers and jump to the exact note without modifying doc
 
   // Search cached content while offline: no network or cloud downloads.
   await context.setOffline(true);
-  await page.keyboard.press("Control+k");
+  await page.keyboard.press("Control+f");
   await input.fill("blue eclipse");
   await expect(modal.getByRole("option")).toContainText("blue eclipse");
   await input.press("Escape");
@@ -167,7 +167,7 @@ test("large cached-paper search cancels stale queries and does not fetch remote 
   page.on("request", (r) => {
     if (r.url().includes("/api/")) requests.push(r.url());
   });
-  await page.keyboard.press("Control+k");
+  await page.keyboard.press("Control+f");
   const input = page.getByRole("combobox", { name: "Search workspace" });
   await expect(input).toBeFocused();
   await input.fill("stalequery");
@@ -233,7 +233,7 @@ test("cold and repeated workspace query timings, plus cache invalidation", async
       },
       { id, count },
     );
-    await page.keyboard.press("Control+k");
+    await page.keyboard.press("Control+f");
     const input = page.getByRole("combobox", { name: "Search workspace" });
     await expect(input).toBeFocused();
     const cold = Date.now();

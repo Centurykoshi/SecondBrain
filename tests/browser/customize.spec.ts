@@ -226,3 +226,141 @@ test("frameless photo keeps legacy placement, tape, shadow and export while curl
   await p.waitForFunction(() => window.paperboard?.ready && window.paperboard.shapes.length === 1);
   expect(await p.evaluate(() => window.paperboard.shapes[0])).toEqual(saved);
 });
+
+test("Find and Saved Views shortcuts are editable, collision-safe and never steal text or IME input", async ({
+  page: p,
+}) => {
+  await ready(p);
+  const find = p.getByRole("dialog", { name: "Find anything" });
+  const views = p.getByRole("dialog", { name: "Map & saved views" });
+  await p.keyboard.press("Control+f");
+  await expect(find).toBeVisible();
+  await p.keyboard.press("Escape");
+  await expect(find).toBeHidden();
+
+  await p.keyboard.press("t");
+  await p.mouse.click(440, 240);
+  const input = p.getByLabel("Edit text");
+  await expect(input).toBeVisible();
+  await input.fill("Leave the editing text alone");
+  await input.press("Control+f");
+  await expect(find).toBeHidden();
+  await expect(input).toHaveValue("Leave the editing text alone");
+  expect(
+    await input.evaluate((el) =>
+      el.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "f",
+          code: "KeyF",
+          ctrlKey: true,
+          bubbles: true,
+          cancelable: true,
+        }),
+      ),
+    ),
+  ).toBe(true);
+  await input.press("Control+Enter");
+  expect(
+    await p.evaluate(() =>
+      window.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "f",
+          code: "KeyF",
+          ctrlKey: true,
+          bubbles: true,
+          cancelable: true,
+          isComposing: true,
+        }),
+      ),
+    ),
+  ).toBe(true);
+  await expect(find).toBeHidden();
+
+  await p.keyboard.press("Shift+/");
+  const settings = p.getByRole("dialog", { name: "Keyboard shortcuts" });
+  const search = button(p, "Change Find anything shortcut");
+  const saved = button(p, "Change Saved views shortcut");
+  await expect(search).toContainText("Ctrl + F");
+  await expect(saved).toContainText("Set key");
+  await search.click();
+  await p.keyboard.press("e");
+  await expect(settings).toContainText("already used by Eraser");
+  await button(p, "Cancel").click();
+  await expect(search).toContainText("Ctrl + F");
+
+  await search.click();
+  await p.keyboard.press("Control+k");
+  await expect(search).toContainText("Ctrl + K");
+  await saved.click();
+  await p.keyboard.press("Control+k");
+  await expect(settings).toContainText("already used by Find anything");
+  await button(p, "Cancel").click();
+  await expect(saved).toContainText("Set key");
+  await saved.click();
+  await p.keyboard.press("Alt+b");
+  await expect(saved).toContainText("Alt + B");
+  await button(p, "Close shortcuts").click();
+  await p.keyboard.press("Control+f");
+  await expect(find).toBeHidden();
+  await p.keyboard.press("Control+k");
+  await expect(find).toBeVisible();
+  await p.keyboard.press("Escape");
+  await p.keyboard.press("Alt+b");
+  await expect(views).toBeVisible();
+  await p.keyboard.press("Escape");
+
+  await p.reload();
+  await p.waitForFunction(() => window.paperboard?.ready);
+  await p.keyboard.press("Control+k");
+  await expect(find).toBeVisible();
+  await p.keyboard.press("Escape");
+  await p.keyboard.press("Alt+b");
+  await expect(views).toBeVisible();
+});
+
+test("updating the default keeps an existing custom Ctrl+F action and previous available Ctrl+K search", async ({
+  page: p,
+}) => {
+  await ready(p);
+  await p.evaluate(() =>
+    localStorage.setItem(
+      "secondbrain.shortcuts.v1",
+      JSON.stringify({ draw: "Mod+F" }),
+    ),
+  );
+  await p.reload();
+  await p.waitForFunction(() => window.paperboard?.ready);
+  await p.keyboard.press("Control+f");
+  expect(await tool(p)).toBe("draw");
+  await expect(p.getByRole("dialog", { name: "Find anything" })).toBeHidden();
+  await p.keyboard.press("Control+k");
+  await expect(p.getByRole("dialog", { name: "Find anything" })).toBeVisible();
+  await p.keyboard.press("Escape");
+  await p.keyboard.press("Shift+/");
+  await expect(button(p, "Change Draw shortcut")).toContainText("Ctrl + F");
+  await expect(button(p, "Change Find anything shortcut")).toContainText(
+    "Ctrl + K",
+  );
+});
+
+test("Apple modifier emulation opens Find with Command not the secondary Ctrl", async ({
+  page: p,
+}) => {
+  await p.addInitScript(() =>
+    Object.defineProperty(navigator, "platform", {
+      get: () => "MacIntel",
+      configurable: true,
+    }),
+  );
+  await ready(p);
+  const find = p.getByRole("dialog", { name: "Find anything" });
+  await p.keyboard.press("Meta+f");
+  await expect(find).toBeVisible();
+  await p.keyboard.press("Escape");
+  await p.keyboard.press("Control+f");
+  await expect(find).toBeHidden();
+  await p.keyboard.press("Shift+/");
+  await expect(button(p, "Change Find anything shortcut")).toContainText(
+    "⌘ + F",
+  );
+});

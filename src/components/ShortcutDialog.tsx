@@ -222,7 +222,7 @@ export function ShortcutDialog({ e }: { e: Editor }) {
         ev.preventDefault();
         if (ev.repeat || ["Control", "Alt", "Meta", "Shift"].includes(ev.key))
           return;
-        const key = chord(ev);
+        const key = chord(ev, e.mac);
         if (key) change(record, key);
         else setError("Use a letter, number, symbol or function key.");
       }}

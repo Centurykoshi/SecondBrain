@@ -88,3 +88,43 @@ test("malformed shortcuts and clipboard assignments are ignored", () => {
     eraser: "",
   });
 });
+
+test("new search default migrates only untouched factory binding and retains earlier custom choices", () => {
+  expect(resolve(readBindings(null), "Mod+F")?.[0]).toBe("searchAll");
+  expect(resolve(readBindings("{}"), "Mod+K")).toBeUndefined();
+  expect(keysFor({}, "savedViews")).toEqual([]);
+  const older = readBindings(JSON.stringify({ searchAll: "Mod+K", draw: "X" }));
+  expect(older).toEqual({ searchAll: "Mod+K", draw: "X" });
+  expect(resolve(older, "Mod+K")?.[0]).toBe("searchAll");
+  expect(resolve(older, "Mod+F")).toBeUndefined();
+  const cleared = readBindings(JSON.stringify({ searchAll: "" }));
+  expect(keysFor(cleared, "searchAll")).toEqual([]);
+  const conflict = readBindings(JSON.stringify({ draw: "Mod+F" }));
+  expect(resolve(conflict, "Mod+F")?.[0]).toBe("draw");
+  expect(resolve(conflict, "Mod+K")?.[0]).toBe("searchAll");
+  const both = readBindings(JSON.stringify({ draw: "Mod+F", select: "Mod+K" }));
+  expect(resolve(both, "Mod+F")?.[0]).toBe("draw");
+  expect(resolve(both, "Mod+K")?.[0]).toBe("select");
+  expect(keysFor(both, "searchAll")).toEqual([]);
+  const explicit = readBindings(
+    JSON.stringify({ draw: "Mod+F", searchAll: "Alt+Z", savedViews: "Alt+B" }),
+  );
+  expect(resolve(explicit, "Mod+F")?.[0]).toBe("draw");
+  expect(resolve(explicit, "Alt+Z")?.[0]).toBe("searchAll");
+  expect(resolve(explicit, "Alt+B")?.[0]).toBe("savedViews");
+});
+test("primary modifier follows the labeled Apple or non-Apple keyboard", () => {
+  const f = {
+    key: "f",
+    code: "KeyF",
+    metaKey: false,
+    ctrlKey: false,
+    altKey: false,
+    shiftKey: false,
+  };
+  expect(chord({ ...f, ctrlKey: true }, false)).toBe("Mod+F");
+  expect(chord({ ...f, metaKey: true }, false)).toBe("");
+  expect(chord({ ...f, metaKey: true }, true)).toBe("Mod+F");
+  expect(chord({ ...f, ctrlKey: true }, true)).toBe("");
+  expect(chord({ ...f, ctrlKey: true, metaKey: true }, true)).toBe("");
+});

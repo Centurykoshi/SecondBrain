@@ -63,6 +63,14 @@ const sample = (p: Pt, e: PointerEvent): Sample => [
   e.pointerType === "pen" ? e.pressure : 0.5,
 ];
 const angle = (p: Pt, c: Pt) => Math.atan2(p.y - c.y, p.x - c.x);
+// Native dialogs own focus, key handling and clipboard operations.
+const keyboardDialogs = [
+  "account",
+  "help",
+  "settings",
+  "searchAll",
+  "savedViews",
+];
 export class Editor extends View {
   cloud?: Cloud;
   constructor(
@@ -377,17 +385,19 @@ export class Editor extends View {
     this.replace(rows, Object.keys(p)[0] + [...this.ids].join());
   }
   typing(ev: Event) {
-    if (["account", "help", "settings"].includes(this.state.popup)) return true;
+    if (keyboardDialogs.includes(this.state.popup)) return true;
     return (
       ev.target instanceof Element &&
-      !!ev.target.closest("input,select,textarea,[contenteditable=true]")
+      !!ev.target.closest(
+        "input,select,textarea,[contenteditable]:not([contenteditable=false]),[role=textbox]",
+      )
     );
   }
   key = (ev: KeyboardEvent) => {
     if (
       ev.defaultPrevented ||
       ev.isComposing ||
-      ["account", "help", "settings"].includes(this.state.popup)
+      keyboardDialogs.includes(this.state.popup)
     )
       return;
     const k = ev.key.toLowerCase();
@@ -425,12 +435,25 @@ export class Editor extends View {
       );
       return;
     }
-    const key = chord(ev);
+    const key = chord(ev, this.mac);
     if (!key) return;
     const match = resolve(this.shortcuts, key);
     if (!match) return;
-    ev.preventDefault();
     const [id, label] = match;
+    if (id === "searchAll" || id === "savedViews" || id === "paperTrail") {
+      // Browser Find stays native while the document isn't ready, text is
+      // being edited or another action is busy. Only handle workspace keys.
+      if (!this.ready || this.state.edit || this.busy) return;
+      const target = ev.target;
+      if (
+        target instanceof Element &&
+        target !== document.body &&
+        target !== document.documentElement &&
+        !this.top.closest("main")?.contains(target)
+      )
+        return;
+    }
+    ev.preventDefault();
     if (ev.repeat && !["zoomIn", "zoomOut", "undo", "redo"].includes(id))
       return;
     switch (id) {
@@ -503,7 +526,8 @@ export class Editor extends View {
         this.ui.setState({ showStyles: !this.state.showStyles, popup: "" });
         break;
       case "searchAll":
-        if (this.ready) this.menu("searchAll");
+      case "savedViews":
+        this.menu(id);
         break;
       case "paperTrail":
         if (this.ready) {

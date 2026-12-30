@@ -673,6 +673,7 @@ export function WorkspaceSidebar({ e }: Props) {
             </div>
           ) : (
             <button
+              title={e.hint("searchAll", "Find anything")}
               onClick={() => {
                 menu("searchAll");
                 fold(false);

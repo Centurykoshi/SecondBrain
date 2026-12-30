@@ -53,10 +53,11 @@ export const groups = {
     ["sidebar", "Toggle sidebar", "Mod+\\"],
     ["styles", "Toggle styles"],
     ["pages", "Pages"],
+    ["savedViews", "Saved views"],
   ],
   Workspace: [
     ["help", "Keyboard shortcuts", "Shift+/"],
-    ["searchAll", "Find anything", "Mod+K"],
+    ["searchAll", "Find anything", "Mod+F"],
     ["paperTrail", "Paper Trail"],
     ["settings", "Settings"],
     ["backup", "Save backup", "Mod+S"],
@@ -108,7 +109,16 @@ type KeyEvent = Pick<
   KeyboardEvent,
   "code" | "key" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey"
 >;
-export function chord(ev: KeyEvent) {
+export function chord(ev: KeyEvent, mac?: boolean) {
+  // The labeled primary modifier is Command on Apple keyboards and Ctrl
+  // elsewhere. Do not steal a chord using the platform's other system modifier.
+  if (mac !== undefined && (mac ? ev.ctrlKey : ev.metaKey)) return "";
+  const mod =
+    mac === undefined
+      ? ev.ctrlKey || ev.metaKey
+      : mac
+        ? ev.metaKey
+        : ev.ctrlKey;
   let key = ev.key;
   if (key === " ") key = "Space";
   if (ev.code === "NumpadAdd") key = "=";
@@ -121,7 +131,7 @@ export function chord(ev: KeyEvent) {
   else if (!/^(Space|Backspace|Delete|F([1-9]|1[0-9]|2[0-4]))$/.test(key))
     return "";
   return (
-    (ev.ctrlKey || ev.metaKey ? "Mod+" : "") +
+    (mod ? "Mod+" : "") +
     (ev.altKey ? "Alt+" : "") +
     (ev.shiftKey || shifted ? "Shift+" : "") +
     key
@@ -159,6 +169,19 @@ export function readBindings(saved: string | null): Bindings {
       const key = out[id];
       if (key && used.has(key)) out[id] = "";
       else if (key) used.add(key);
+    }
+    // Before this release, untouched Search used Mod+K. Users who chose a
+    // different explicit action on the new factory Mod+F keep it. Preserve
+    // their old factory search key only if nobody else uses it; otherwise
+    // show Search as unassigned so they can choose. Explicit Search values
+    // (including a cleared key) always win and are never migrated.
+    if (out.searchAll === undefined && used.has("Mod+F")) {
+      const previous = "Mod+K";
+      const taken = commands.some(
+        ([id]) => id !== "searchAll" && keysFor(out, id).includes(previous),
+      );
+      out.searchAll = taken ? "" : previous;
+      if (!taken) used.add(previous);
     }
     for (const [id] of commands)
       if (out[id] === undefined && keysFor(out, id).some((k) => used.has(k)))
