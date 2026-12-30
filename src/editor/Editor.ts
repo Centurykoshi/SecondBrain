@@ -162,6 +162,11 @@ export class Editor extends View {
       };
       window.addEventListener("online", sync, opt);
       window.addEventListener("focus", sync, opt);
+    } else {
+      const clean = () => { if (this.ready) void this.repo.binItems().catch(() => {}); };
+      window.addEventListener("focus", clean, opt);
+      const timer = window.setInterval(clean, 3600000);
+      controller.signal.addEventListener("abort", () => clearInterval(timer));
     }
     window.addEventListener(
       "storage",
@@ -185,6 +190,7 @@ export class Editor extends View {
     const repo = this.repo;
     void (async () => {
       try {
+        if (!cloud) await repo.binItems();
         const key = cloud ? undefined : await repo.latest();
         const b = cloud
           ? await cloud.start()

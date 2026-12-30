@@ -1,3 +1,4 @@
+import type { BinTarget, BinEntry } from "./bin";
 import { Local } from "./local";
 import {
   type Asset,
@@ -108,9 +109,69 @@ export class Cloud extends Local {
     this.show(err instanceof SyncError ? err.message : "Sync paused · Retry");
   }
   private async index() {
-    const rows: Remote[] = await (await this.call()).json();
+    const response: Remote[] | { rows: Remote[]; bin: BinEntry[] } = await (
+      await this.call("?index=2")
+    ).json();
     this.ensureOpen();
+    const rows = Array.isArray(response) ? response : response.rows;
     this.remote = new Map(rows.map((r) => [r.id, r]));
+    if (!Array.isArray(response))
+      await this.changeBin({
+        remote: response.bin,
+        live: new Set(this.remote.keys()),
+      });
+  }
+  private checkedFolder = new Map<string, number>();
+  async folderMembers(name: string) {
+    const known = new Map(
+      (await this.journal()).map((row) => [row.board.id, row]),
+    );
+    const ids: string[] = [];
+    const checked = new Map<string, number>();
+    await bounded([...this.remote.values()], 2, async (remote) => {
+      const row = known.get(remote.id);
+      let project = row?.board.project;
+      if (!row || row.cloud !== remote.revision) {
+        const r = await this.call("?id=" + encodeURIComponent(remote.id));
+        const doc = await new Response(
+          r.body!.pipeThrough(new DecompressionStream("gzip")),
+        ).json();
+        if (Number(r.headers.get("x-revision")) !== remote.revision)
+          throw Error("Folder changed. Try again.");
+        project = doc.board.project;
+      }
+      if (project === name) {
+        ids.push(remote.id);
+        checked.set(remote.id, remote.revision);
+      }
+    });
+    this.checkedFolder = checked;
+    return ids;
+  }
+  override async trash(target: BinTarget) {
+    if (!(await this.sync())) throw Error("Connect and sync before deleting.");
+    const journal = await this.journal();
+    const members = target.ids.map((id) => {
+      const cached = journal.find((m) => m.board.id === id),
+        remote = this.remote.get(id);
+      if (
+        !remote ||
+        cached?.pending ||
+        (target.kind === "folder"
+          ? this.checkedFolder.get(id) !== remote.revision
+          : cached && cached.cloud !== remote.revision)
+      )
+        throw Error("The paper changed. Reload before deleting.");
+      return { id, revision: remote.revision };
+    });
+    await this.call("?bin=1", "POST", JSON.stringify({ ...target, members }));
+    await this.index();
+    return this.binItems();
+  }
+  override async restoreBin(key: string) {
+    await this.call("?bin=1", "POST", JSON.stringify({ restore: key }));
+    await this.index();
+    return this.binItems();
   }
   private async prepareMedia(id: string, repair: boolean): Promise<Prepared> {
     this.ensureOpen();

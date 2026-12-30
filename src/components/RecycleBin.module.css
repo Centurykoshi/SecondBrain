@@ -1,0 +1,106 @@
+.bin {
+  border: 0;
+  border-radius: 18px;
+  background: #fff;
+  color: #202125;
+  width: min(440px, 92vw);
+  max-height: 80dvh;
+  padding: 22px;
+  box-sizing: border-box;
+  font:
+    14px/1.45 system-ui,
+    sans-serif;
+  box-shadow: 0 16px 64px #14151a35;
+  overscroll-behavior: contain;
+}
+.bin[data-dark="true"] {
+  background: #242527;
+  color: #f5f5f6;
+  color-scheme: dark;
+}
+.bin::backdrop {
+  background: #15161a55;
+}
+.bin header,
+.item,
+.bin button,
+.bin footer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.bin header {
+  font-size: 18px;
+}
+.bin button {
+  background: transparent;
+  cursor: pointer;
+  color: inherit;
+  border: 1px solid #85858544;
+  border-radius: 9px;
+  padding: 8px 11px;
+  gap: 6px;
+  font: 500 13px system-ui;
+}
+.bin button:hover {
+  background: #8882;
+}
+.bin button:disabled {
+  opacity: 0.5;
+  cursor: wait;
+}
+.bin header button {
+  border: none;
+  margin-left: auto;
+  padding: 6px;
+}
+.bin p,
+.bin small {
+  opacity: 0.76;
+  font-size: 13px;
+}
+.bin h3 {
+  font-size: 14px;
+  margin: 20px 0 4px;
+}
+.bin section {
+  margin-top: 15px;
+  border-top: 1px solid #85858538;
+}
+.item {
+  padding: 9px 0;
+}
+.item div {
+  flex: 1;
+  min-width: 0;
+}
+.item strong,
+.item small {
+  display: block;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.item small {
+  font-size: 12px;
+}
+.selection {
+  margin-top: 16px;
+  overflow-wrap: anywhere;
+}
+.selection p {
+  margin: 4px 0;
+}
+.bin footer {
+  justify-content: flex-end;
+  margin-top: 22px;
+}
+.bin button.remove {
+  color: white;
+  background: #b43234;
+  border: none;
+}
+.bin [role="alert"] {
+  color: #d75447;
+  opacity: 1;
+}

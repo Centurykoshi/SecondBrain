@@ -1,3 +1,4 @@
+import { cloudBin } from "../../../server/bin";
 import { auth, url } from "../../../server/auth";
 import { pool } from "../../../server/auth";
 import { gunzipSync } from "node:zlib";
@@ -21,6 +22,14 @@ async function handle(req: Request) {
   const params = new URL(req.url).searchParams,
     key = params.get("part"),
     id = params.get("id");
+  if (id && !/^[\w-]{1,80}$/.test(id)) return respond(null, 400);
+  if (params.has("bin") && req.method === "POST") {
+    try {
+      return respond(await cloudBin(pool, owner, await req.json()));
+    } catch {
+      return respond(null, 409);
+    }
+  }
   if (key !== null) {
     if (!digest.safeParse(key).success) return respond(null, 400);
     if (req.method === "GET") return readPart(owner, key);
@@ -29,15 +38,27 @@ async function handle(req: Request) {
     return respond(null, 405);
   }
   if (req.method === "GET") {
-    if (!id)
-      return respond(
-        (
-          await pool.query(
-            "select id,name,revision from sb_board where owner_id=$1 order by modified desc",
-            [owner],
-          )
-        ).rows,
+    if (!id) {
+      // Read active rows and bin metadata in one consistent snapshot.
+      const index = params.has("index");
+      const { rows } = await pool.query(
+        `select id,name,revision,
+          case when id like '~bin:%' then payload end as marker,
+          modified <= now() - interval '720 hours' as expired
+          from sb_board where owner_id=$1 and (id not like '~%' or ($2 and id like '~bin:%'))
+          order by modified desc`,
+        [owner, index],
       );
+      const papers = rows
+        .filter((r) => !r.marker)
+        .map(({ id, name, revision }) => ({ id, name, revision }));
+      if (!index) return respond(papers);
+      const archived = rows.filter((r) => r.marker);
+      const bin = archived.some((r) => r.expired)
+        ? await cloudBin(pool, owner)
+        : archived.map((r) => JSON.parse(r.marker.toString()));
+      return respond({ rows: papers, bin });
+    }
     const { rows } = await pool.query(
       "select revision,payload from sb_board where owner_id=$1 and id=$2",
       [owner, id],

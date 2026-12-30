@@ -1,3 +1,5 @@
+import { binKey, retention, type BinEntry, type BinTarget } from "./bin";
+import { uid } from "../editor/model";
 import { openDB } from "idb";
 import type { Board, Asset, Session, Shape } from "../editor/model";
 export interface BoardRepository {
@@ -35,6 +37,7 @@ export async function openLocal(
   });
 }
 type Meta = {
+  bin?: string;
   cloud?: number;
   pending?: boolean;
   updated?: number;
@@ -60,7 +63,7 @@ export class Local implements BoardRepository, AssetStore {
   protected async snapshot(id: string) {
     const tx = (await this.db).transaction(["boards", "shapes"]);
     const meta: Meta = await tx.objectStore("boards").get(id);
-    if (!meta) return;
+    if (!meta || meta.bin) return;
     const { board, lists, revision } = meta;
     const store = tx.objectStore("shapes");
     if (lists) {
@@ -118,7 +121,7 @@ export class Local implements BoardRepository, AssetStore {
       throw Error(
         "Local changes arrived while opening the cloud board. Retry.",
       );
-    if (old?.revision !== this.revisions.get(b.id))
+    if (old?.bin || old?.revision !== this.revisions.get(b.id))
       throw Error(
         "Another tab saved changes. Export a backup before reloading.",
       );
@@ -163,7 +166,9 @@ export class Local implements BoardRepository, AssetStore {
     this.last.set(b.id, next);
   }
   async journal(): Promise<Meta[]> {
-    return (await this.db).getAll("boards");
+    return ((await (await this.db).getAll("boards")) as Meta[]).filter(
+      (m) => !m.bin,
+    );
   }
   async acknowledge(id: string, revision: number, cloud: number) {
     const tx = (await this.db).transaction("boards", "readwrite");
@@ -190,39 +195,57 @@ export class Local implements BoardRepository, AssetStore {
   // together without rewriting stroke records or replacing cloud revisions.
   async renameProject(from: string, value: string, activeId: string) {
     const to = value.trim();
-    if (this.volatile || !to || to.length > 80) throw Error("Enter a valid project name.");
+    if (this.volatile || !to || to.length > 80)
+      throw Error("Enter a valid project name.");
     const db = await this.db;
     const tx = db.transaction(["boards", "prefs"], "readwrite");
-    const prefs = tx.objectStore("prefs"), boards = tx.objectStore("boards");
-    const rows: Meta[] = await boards.getAll();
-    const names: string[] = await prefs.get("projects:v1") || [];
-    const colors: Record<string,string> = await prefs.get("folderTints:v1") || {};
-    const members = rows.filter(m => m.board.project === from);
-    if (!members.length && !names.includes(from)) throw Error("Project changed. Reopen the sidebar.");
-    const all = [...names, ...rows.map(m => m.board.project)];
-    if (all.some(n => n && n !== from && n.toLowerCase() === to.toLowerCase()))
+    const prefs = tx.objectStore("prefs"),
+      boards = tx.objectStore("boards");
+    const rows = ((await boards.getAll()) as Meta[]).filter((m) => !m.bin);
+    const names: string[] = (await prefs.get("projects:v1")) || [];
+    const colors: Record<string, string> =
+      (await prefs.get("folderTints:v1")) || {};
+    const members = rows.filter((m) => m.board.project === from);
+    if (!members.length && !names.includes(from))
+      throw Error("Project changed. Reopen the sidebar.");
+    const all = [...names, ...rows.map((m) => m.board.project)];
+    if (
+      all.some((n) => n && n !== from && n.toLowerCase() === to.toLowerCase())
+    )
       throw Error("Choose a different project name.");
-    const active = rows.find(m => m.board.id === activeId);
+    const active = rows.find((m) => m.board.id === activeId);
     if (active && active.revision !== this.revisions.get(activeId))
       throw Error("Another tab changed this paper. Reload before renaming.");
-    const next = Array.from(new Set([...names, from].map(n => n === from ? to : n)));
+    const next = Array.from(
+      new Set([...names, from].map((n) => (n === from ? to : n))),
+    );
     const tint = colors["#" + from];
     delete colors["#" + from];
     if (tint) colors["#" + to] = tint;
     await Promise.all([
-      prefs.put(next, "projects:v1"), prefs.put(colors, "folderTints:v1"),
-      ...members.map(m => boards.put({
-        ...m, board: { ...m.board, project: to }, revision: m.revision + 1,
-        ...(this.owner ? { pending: true } : {}),
-      }, m.board.id)),
+      prefs.put(next, "projects:v1"),
+      prefs.put(colors, "folderTints:v1"),
+      ...members.map((m) =>
+        boards.put(
+          {
+            ...m,
+            board: { ...m.board, project: to },
+            revision: m.revision + 1,
+            ...(this.owner ? { pending: true } : {}),
+          },
+          m.board.id,
+        ),
+      ),
       tx.done,
     ]);
-    if (active?.board.project === from) this.revisions.set(activeId, active.revision + 1);
+    if (active?.board.project === from)
+      this.revisions.set(activeId, active.revision + 1);
     return { next, colors };
   }
   async listBoards() {
     return (await this.db).getAll("boards").then((a: Meta[]) =>
       a
+        .filter((m) => !m.bin)
         .map((m) => ({
           id: m.board.id,
           name: m.board.name,
@@ -232,6 +255,170 @@ export class Local implements BoardRepository, AssetStore {
         }))
         .sort((a, b) => b.updated - a.updated),
     );
+  }
+  async binItems(): Promise<BinEntry[]> {
+    const items: BinEntry[] =
+      (await (await this.db).get("prefs", binKey)) || [];
+    if (
+      !this.owner &&
+      items.some((item) => item.deleted + retention <= Date.now())
+    )
+      return this.changeBin({});
+    return items.filter((item) => item.deleted + retention > Date.now());
+  }
+  async trash(target: BinTarget) {
+    return this.changeBin({ target });
+  }
+  async restoreBin(key: string) {
+    return this.changeBin({ restore: key });
+  }
+  protected async changeBin(action: {
+    target?: BinTarget;
+    restore?: string;
+    remote?: BinEntry[];
+    live?: Set<string>;
+  }) {
+    if (this.volatile) throw Error("Storage unavailable");
+    const db = await this.db;
+    const tx = db.transaction(
+      ["boards", "prefs", "shapes", "assets"],
+      "readwrite",
+    );
+    const prefs = tx.objectStore("prefs"),
+      boards = tx.objectStore("boards");
+    const old: BinEntry[] = (await prefs.get(binKey)) || [];
+    if (
+      !action.target &&
+      !action.restore &&
+      !old.length &&
+      !action.remote?.length
+    )
+      return [];
+    const now = Date.now();
+    if (action.remote && JSON.stringify(old) === JSON.stringify(action.remote))
+      return old;
+    const rows: Meta[] = await boards.getAll();
+    const names: string[] = (await prefs.get("projects:v1")) || [];
+    const tints: Record<string, string> =
+      (await prefs.get("folderTints:v1")) || {};
+    const folders = new Set(names);
+    let next =
+      action.remote ?? old.filter((entry) => entry.deleted + retention > now);
+    if (action.target) {
+      const target = action.target;
+      const members = rows.filter(
+        (m) =>
+          !m.bin &&
+          (target.kind === "folder"
+            ? m.board.project === target.name
+            : target.ids.includes(m.board.id)),
+      );
+      if (
+        members.length !== target.ids.length ||
+        members.some(
+          (m) =>
+            !target.ids.includes(m.board.id) ||
+            (this.revisions.has(m.board.id) &&
+              this.revisions.get(m.board.id) !== m.revision),
+        )
+      )
+        throw Error("Paper changed. Reopen it before deleting.");
+      next = [{ ...target, key: uid(), deleted: now }, ...next];
+    }
+    if (action.restore) {
+      if (!next.some((entry) => entry.key === action.restore))
+        throw Error("This item has expired.");
+      next = next.filter((entry) => entry.key !== action.restore);
+    }
+    const before = new Set(old.map((item) => item.key)),
+      after = new Set(next.map((item) => item.key));
+    const hidden = new Map(
+      next.flatMap((item) => item.ids.map((id) => [id, item.key] as const)),
+    );
+    for (const item of next)
+      if (item.kind === "folder" && !before.has(item.key)) {
+        folders.delete(item.name);
+        delete tints["#" + item.name];
+      }
+    for (const item of old)
+      if (
+        item.kind === "folder" &&
+        !after.has(item.key) &&
+        (action.restore === item.key ||
+          (action.remote &&
+            (item.ids.some((id) => action.live?.has(id)) ||
+              (!item.ids.length && item.deleted + retention > now))))
+      ) {
+        folders.add(item.name);
+        if (item.tint) tints["#" + item.name] ??= item.tint;
+      }
+    const expired = new Set(
+      rows
+        .filter(
+          (m) =>
+            m.bin &&
+            !hidden.has(m.board.id) &&
+            (action.remote
+              ? !action.live?.has(m.board.id)
+              : action.restore !== m.bin),
+        )
+        .map((m) => m.board.id),
+    );
+    const changed: string[] = [];
+    const writes: Promise<unknown>[] = [];
+    // Only release local images when every reference belongs to an expired paper.
+    if (expired.size) {
+      const unused = new Set<string>(),
+        keep = new Set<string>();
+      for (const m of rows) {
+        const refs = expired.has(m.board.id) ? unused : keep;
+        for (const item of m.board.paperTrail || [])
+          if (item.asset) refs.add(item.asset);
+        const shapes: Shape[] = m.lists
+          ? await tx
+              .objectStore("shapes")
+              .getAll(IDBKeyRange.bound([m.board.id], [m.board.id, []]))
+          : m.board.pages.flatMap((p) => p.shapes);
+        for (const item of shapes) if (item.asset) refs.add(item.asset);
+      }
+      for (const asset of unused)
+        if (!keep.has(asset)) {
+          writes.push(
+            tx.objectStore("assets").delete(asset),
+            prefs.delete("media:" + asset),
+          );
+        }
+    }
+    for (const m of rows) {
+      const id = m.board.id,
+        marker = hidden.get(id);
+      if (expired.has(id)) {
+        writes.push(
+          boards.delete(id),
+          prefs.delete(id),
+          tx.objectStore("shapes").delete(IDBKeyRange.bound([id], [id, []])),
+        );
+        changed.push(id);
+      } else if (m.bin !== marker && !(action.remote && m.pending)) {
+        writes.push(
+          boards.put({ ...m, bin: marker, revision: m.revision + 1 }, id),
+        );
+        changed.push(id);
+      }
+    }
+    const last = await prefs.get("last");
+    if (last && hidden.has(last)) writes.push(prefs.delete("last"));
+    writes.push(
+      prefs.put([...folders], "projects:v1"),
+      prefs.put(tints, "folderTints:v1"),
+      prefs.put(next, binKey),
+    );
+    await Promise.all([...writes, tx.done]);
+    for (const id of changed) {
+      this.last.delete(id);
+      this.revisions.delete(id);
+    }
+    return next;
   }
   async deleteBoard(id: string) {
     const db = await this.db;

@@ -16,6 +16,7 @@ export type SearchResult = {
 };
 type SearchDocument = Pick<Board, "id" | "name" | "project" | "pages">;
 type Cached = {
+  bin?:string;
   board: Board;
   lists?: string[][];
   revision?: number;
@@ -313,7 +314,7 @@ export async function findWorkspace(
     const folders: string[] = (await db.get("prefs", "projects:v1")) || [];
     if (signal?.aborted) return fallback();
     const tx = db.transaction(["boards", "shapes"]);
-    const all: Cached[] = await tx.objectStore("boards").getAll();
+    const all = (await tx.objectStore("boards").getAll() as Cached[]).filter(m=>!m.bin);
     if (signal?.aborted) {
       await tx.done;
       return fallback();

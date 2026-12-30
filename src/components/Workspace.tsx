@@ -90,6 +90,12 @@ export default function Workspace({
     if (checkedGoogleResult.current || !e.ready) return;
     checkedGoogleResult.current = true;
     const url = new URL(location.href);
+    if (url.searchParams.get("signin") === "google") {
+      url.searchParams.delete("signin");
+      history.replaceState(history.state, "", url.href);
+      if (accountsEnabled && !e.cloud) e.menu("account");
+      return;
+    }
     if (url.searchParams.get("authError") !== "google") return;
     url.searchParams.delete("authError");
     url.searchParams.delete("error");

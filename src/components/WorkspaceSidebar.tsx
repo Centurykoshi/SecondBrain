@@ -1,3 +1,5 @@
+import { RecycleBin } from "./RecycleBin";
+import type { BinTarget } from "../storage/bin";
 import { AccountButton } from "./AccountPanel";
 import { useEffect, useLayoutEffect, useState, useRef } from "react";
 import { createPortal } from "react-dom";
@@ -86,6 +88,7 @@ export function WorkspaceSidebar({ e }: Props) {
     [query, filter] = useState(""),
     [mode, setMode] = useState<"browse" | "search" | "manage">("browse"),
     [collapsed, fold] = useState(false);
+  const [bin, setBin] = useState<BinTarget | "list" | null>(null);
   const [busy, markBusy] = useState(false);
   const [opened] = useState(() => Date.now());
   const [tints, setTints] = useState<Record<string, string>>({});
@@ -674,6 +677,9 @@ export function WorkspaceSidebar({ e }: Props) {
               <PencilLine />
               Rename
             </button>
+            <button disabled={busy} onClick={()=>{show(""); setBin({kind:"document",name:b.name,ids:[b.id]})}}>
+              <Trash2 /> Delete document
+            </button>
             <div className={s.swatches} aria-label="Paper color">
               {Object.entries({
                 Default: "",
@@ -758,6 +764,8 @@ export function WorkspaceSidebar({ e }: Props) {
   const loose = items.filter((b) => !b.project);
   return (
     <>
+      {bin && createPortal(<RecycleBin e={e} target={bin==="list"?undefined:bin}
+        close={()=>setBin(null)} changed={()=>{refresh(n=>n+1);setPalette("");filter("");}} />,document.body)}
       <button
         className={s.scrim}
         onClick={() => e.toggleSidebar(false)}
@@ -875,6 +883,9 @@ export function WorkspaceSidebar({ e }: Props) {
           >
             <Inbox />
             Paper Trail
+          </button>
+          <button disabled={busy} onClick={()=>{show("");setPalette("");setBin("list")}}>
+            <Trash2 /> Bin
           </button>
           <button
             aria-expanded={mode === "manage"}
@@ -1035,12 +1046,12 @@ export function WorkspaceSidebar({ e }: Props) {
                         <PencilLine />
                       </button>
                       <button
-                        aria-label={"Project color for " + f}
-                        title="Project color"
+                        aria-label={"Folder options for " + f}
+                        title="Folder options and color"
                         aria-expanded={palette === f}
                         onClick={() => setPalette(palette === f ? "" : f)}
                       >
-                        <Palette />
+                        <Ellipsis />
                       </button>
                       <button
                         aria-label={"New paper in " + f}
@@ -1102,12 +1113,12 @@ export function WorkspaceSidebar({ e }: Props) {
                             </button>
                           </label>
                         </form>
-                        {!all.some((b) => b.project === f) && (
-                          <button onClick={() => void saveFolder(f, "remove")}>
-                            <Trash2 />
-                            Remove empty project
-                          </button>
-                        )}
+                        <button disabled={busy} onClick={()=>{
+                          setPalette("");
+                          setBin({kind:"folder",name:f,tint,ids:all.filter(b=>b.project===f).map(b=>b.id)});
+                        }}>
+                          <Trash2 /> Delete folder
+                        </button>
                       </div>
                     )}
                     {expanded && (
