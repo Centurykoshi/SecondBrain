@@ -241,7 +241,8 @@ test("Portal actions are configurable and preserve explicit Enter, native text a
 
   // An explicitly reassigned Enter wins, even with a portal selected. Native
   // button activation and IME events still have their ordinary behavior.
-  await btn("Menu").click();
+  if (await btn("Menu").getAttribute("aria-expanded") !== "true")
+    await btn("Menu").click();
   await btn("Keyboard shortcuts").click();
   await p.getByRole("searchbox").fill("Draw");
   const draw = btn("Change Draw shortcut");
