@@ -293,16 +293,40 @@ function Adjust({ e, item }: { e: Editor; item: Shape }) {
     </>
   );
 }
+export function hasStyleContext(e: Editor) {
+  return e.ids.size > 0 || !["select", "hand", "story"].includes(e.state.tool);
+}
 function Styles({ e }: Props) {
   const st = e.style,
     tool = e.state.tool,
     item = e.selected[0];
   const text = item ? isText(item) : ["text", "note"].includes(tool);
+  const strokeOnly = ["draw", "pencil", "highlighter", "line", "arrow"];
+  const fill = item
+    ? e.selected.some((shape) => !strokeOnly.includes(shape.kind))
+    : !strokeOnly.includes(tool);
+  const title = text
+    ? item?.kind === "note" || tool === "note"
+      ? "Note"
+      : "Text"
+    : !hasStyleContext(e)
+      ? "Default styles"
+      : item
+        ? "Object style"
+        : fill
+          ? "Shape style"
+          : "Stroke style";
   const update = (v: Partial<Style>) => e.styleChange(v);
   return (
     <aside
       aria-label="Styles panel"
-      className={s.panel + " " + (e.state.showStyles ? s.open : "")}
+      className={
+        s.panel +
+        " " +
+        s.contextPanel +
+        " " +
+        (e.state.showStyles ? s.open + " " + s.manualPanel : "")
+      }
     >
       {item?.photo ? (
         <Adjust e={e} item={item} />
@@ -321,7 +345,9 @@ function Styles({ e }: Props) {
         </>
       ) : (
         <>
-          <div className={s.grid}>
+          <h3>{title}</h3>
+          <div className={s.styleLabel}>Color</div>
+          <div className={s.grid} role="group" aria-label="Color palette">
             {colors.map((color, i) => {
               const name = [
                 "Black",
@@ -350,6 +376,7 @@ function Styles({ e }: Props) {
               );
             })}
           </div>
+          <div className={s.styleLabel}>Opacity</div>
           <input
             aria-label="Opacity"
             title="Opacity"
@@ -439,38 +466,48 @@ function Styles({ e }: Props) {
             </>
           ) : (
             <>
-              <div className={s.grid}>
-                {(["None", "White", "Solid", "Pattern"] as const).map(
-                  (fill, i) => (
-                    <button
-                      title={fill + " fill"}
-                      aria-label={fill + " fill"}
-                      key={fill}
-                      aria-pressed={st.fill === fill}
-                      onClick={() => update({ fill })}
-                    >
-                      <svg
-                        viewBox="0 0 24 24"
-                        stroke="currentColor"
-                        fill="none"
-                        style={{ strokeWidth: 1.45 }}
-                      >
-                        <rect x="6" y="3" width="14" height="14" rx="1" />
-                        <rect
-                          x="3"
-                          y="6"
-                          width="14"
-                          height="14"
-                          rx="1"
-                          fill={["none", "white", "#aaa", "var(--paper)"][i]}
-                        />
-                        {i === 3 && (
-                          <path d="M3 11l5-5M3 17L14 6M6 20L17 9M12 20l5-5" />
-                        )}
-                      </svg>
-                    </button>
-                  ),
-                )}
+              {fill && (
+                <>
+                  <div className={s.styleLabel}>Fill</div>
+                  <div className={s.grid} role="group" aria-label="Fill">
+                    {(["None", "White", "Solid", "Pattern"] as const).map(
+                      (fill, i) => (
+                        <button
+                          title={fill + " fill"}
+                          aria-label={fill + " fill"}
+                          key={fill}
+                          aria-pressed={st.fill === fill}
+                          onClick={() => update({ fill })}
+                        >
+                          <svg
+                            viewBox="0 0 24 24"
+                            stroke="currentColor"
+                            fill="none"
+                            style={{ strokeWidth: 1.45 }}
+                          >
+                            <rect x="6" y="3" width="14" height="14" rx="1" />
+                            <rect
+                              x="3"
+                              y="6"
+                              width="14"
+                              height="14"
+                              rx="1"
+                              fill={
+                                ["none", "white", "#aaa", "var(--paper)"][i]
+                              }
+                            />
+                            {i === 3 && (
+                              <path d="M3 11l5-5M3 17L14 6M6 20L17 9M12 20l5-5" />
+                            )}
+                          </svg>
+                        </button>
+                      ),
+                    )}
+                  </div>
+                </>
+              )}
+              <div className={s.styleLabel}>Stroke</div>
+              <div className={s.grid} role="group" aria-label="Stroke">
                 {(["Draw", "Dashed", "Dotted", "Solid"] as const).map(
                   (dash, i) => (
                     <button
@@ -497,9 +534,15 @@ function Styles({ e }: Props) {
                     </button>
                   ),
                 )}
+              </div>
+              <div className={s.styleLabel}>Weight</div>
+              <div className={s.grid} role="group" aria-label="Stroke weight">
                 {[3, 5, 8, 12].map((width, i) => (
                   <button
                     key={width}
+                    title={
+                      ["Small", "Medium", "Large", "Extra large"][i] + " stroke"
+                    }
                     aria-pressed={st.width === width}
                     onClick={() => update({ width })}
                   >
@@ -602,7 +645,6 @@ function SettingsPanel({ e }: Props) {
       ref={dialog}
       aria-label="Settings"
       className={s.preferences}
-      style={{ "--accent": p.accent } as CSSProperties}
       onCancel={(ev) => {
         ev.preventDefault();
         e.menu("");
@@ -1056,6 +1098,99 @@ const more = [
   ["frame", Frame],
   ["story", Scan],
 ] as const;
+function Actions({ e }: Props) {
+  const selected = e.selected;
+  const movable = e.movable.length;
+  const groups = [
+    {
+      title: "Selection",
+      actions: ["Duplicate", "Delete", "Group", "Ungroup", "Lock", "Unlock"],
+    },
+    { title: "Arrange", actions: ["Front", "Back", "Flip X", "Flip Y"] },
+    {
+      title: "Align",
+      actions: [
+        "Left",
+        "Center X",
+        "Right",
+        "Top",
+        "Center Y",
+        "Bottom",
+        "Distribute X",
+        "Distribute Y",
+      ],
+    },
+  ];
+  return (
+    <>
+      <h3>Actions</h3>
+      <div className={s.actionGrid}>
+        <button
+          title={e.hint("undo", "Undo")}
+          aria-label="Undo change"
+          disabled={!e.past.length && !e.busy}
+          onClick={() => e.undo()}
+        >
+          Undo
+        </button>
+        <button
+          title={e.hint("redo", "Redo")}
+          aria-label="Redo change"
+          disabled={!e.future.length}
+          onClick={() => e.undo(true)}
+        >
+          Redo
+        </button>
+      </div>
+      <button
+        disabled={!e.shapes.length}
+        onClick={() => {
+          e.select(e.shapes.map((shape) => shape.id));
+          e.menu("");
+        }}
+      >
+        Select all<small>{e.shortcut("selectAll")}</small>
+      </button>
+      {!selected.length ? (
+        <p className={s.actionHint}>Select an object to arrange or edit it.</p>
+      ) : (
+        groups
+          .filter((group) => group.title !== "Align" || movable > 1)
+          .map((group) => (
+            <div
+              key={group.title}
+              className={s.actionGroup}
+              role="group"
+              aria-label={group.title}
+            >
+              <div className={s.styleLabel}>{group.title}</div>
+              <div className={s.actionGrid}>
+                {group.actions.map((label) => (
+                  <button
+                    key={label}
+                    disabled={
+                      label === "Unlock"
+                        ? !selected.some((shape) => shape.locked)
+                        : label === "Duplicate"
+                          ? false
+                          : !movable ||
+                            (label === "Group" && movable < 2) ||
+                            (label === "Ungroup" &&
+                              !selected.some((shape) => shape.group)) ||
+                            (label.startsWith("Distribute") && movable < 3)
+                    }
+                    onClick={() => e.action(label)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ))
+      )}
+    </>
+  );
+}
 export function Panels({ e }: Props) {
   const { popup: k, tool, showStyles } = e.state;
   const anim = { duration: e.reduce ? 0 : 0.13 * e.prefs.intensity };
@@ -1079,7 +1214,7 @@ export function Panels({ e }: Props) {
           <Story e={e} />
         </motion.div>
       ) : (
-        <Styles e={e} />
+        !k && (showStyles || hasStyleContext(e)) && <Styles e={e} />
       )}
       {k === "help" && <ShortcutDialog e={e} />}
       {k === "settings" && <SettingsPanel e={e} />}
@@ -1100,64 +1235,7 @@ export function Panels({ e }: Props) {
             {k === "pages" && <Pages e={e} />}
 
             {k === "images" && <Images e={e} />}
-            {k === "actions" && (
-              <>
-                <div className={s.row}>
-                  <button
-                    title={e.hint("undo", "Undo")}
-                    aria-label="Undo change"
-                    disabled={!e.past.length && !e.busy}
-                    onClick={() => e.undo()}
-                  >
-                    Undo
-                  </button>
-                  <button
-                    title={e.hint("redo", "Redo")}
-                    aria-label="Redo change"
-                    disabled={!e.future.length}
-                    onClick={() => e.undo(true)}
-                  >
-                    Redo
-                  </button>
-                </div>
-                <button
-                  onClick={() => {
-                    e.select(e.shapes.map((s) => s.id));
-                    e.menu("");
-                  }}
-                >
-                  Select all<small>{e.shortcut("selectAll")}</small>
-                </button>
-                {[
-                  "Duplicate",
-                  "Delete",
-                  "Group",
-                  "Ungroup",
-                  "Lock",
-                  "Unlock",
-                  "Front",
-                  "Back",
-                  "Flip X",
-                  "Flip Y",
-                  "Left",
-                  "Center X",
-                  "Right",
-                  "Top",
-                  "Center Y",
-                  "Bottom",
-                  "Distribute X",
-                  "Distribute Y",
-                ].map((a) => (
-                  <button
-                    key={a}
-                    disabled={!e.ids.size}
-                    onClick={() => e.action(a)}
-                  >
-                    {a}
-                  </button>
-                ))}
-              </>
-            )}
+            {k === "actions" && <Actions e={e} />}
             {k === "more" && (
               <div className={s.more}>
                 {more.map(([key, Icon]) => (

@@ -15,6 +15,9 @@
   --hover: #16181b10;
   --flat: #eaeced;
   --blue: #2d75e5;
+  --accent: var(--blue);
+  --accent-ink: color-mix(in srgb, var(--blue) 72%, var(--ink));
+  --accent-fill: color-mix(in srgb, var(--blue) 94%, #000);
   --muted: #62666c;
   --shadow: 0 2px 4px #0002, 0 1px 2px #0002, 0 0 0 1px #0001;
   color: var(--ink);
@@ -23,6 +26,7 @@
 }
 .dark {
   --ink: #f5f5f6;
+  --accent-ink: color-mix(in srgb, var(--blue) 62%, var(--ink));
   --paper: #2b2c2e;
   --light: #36373b;
   --line: #ffffff24;
@@ -88,7 +92,7 @@
 .board .blue:enabled,
 .board .blue:enabled:hover,
 .tools button:enabled[aria-pressed="true"] {
-  background: var(--blue);
+  background: var(--accent-fill);
   color: white;
 }
 .top,
@@ -206,7 +210,11 @@
 }
 .opacity::-webkit-slider-runnable-track {
   height: 3px;
-  background: linear-gradient(to right, #2967bc var(--v), var(--line) var(--v));
+  background: linear-gradient(
+    to right,
+    var(--accent) var(--v),
+    var(--line) var(--v)
+  );
   border-radius: 2px;
 }
 .opacity::-webkit-slider-thumb {
@@ -1316,10 +1324,6 @@
   margin: 0;
   overflow: hidden;
   touch-action: pan-y;
-  --accent: #39745f;
-}
-.dark .preferences {
-  --accent: #8cd3b7;
 }
 .preferences header,
 .preferences header div {
@@ -1357,7 +1361,7 @@
 }
 .board .preferences nav button[aria-pressed="true"] {
   background: color-mix(in srgb, var(--accent) 11%, transparent);
-  color: var(--accent);
+  color: var(--accent-ink);
   font-weight: 600;
 }
 .prefLayout section {
@@ -1414,7 +1418,7 @@
   background: white;
 }
 .board .preferences input[type="checkbox"]:checked {
-  background: var(--accent);
+  background: var(--accent-fill);
 }
 .preferences input[type="checkbox"]:checked:before {
   transform: translateX(15px);
@@ -1503,7 +1507,7 @@
   bottom: 5px;
   padding: 3px;
   border-radius: 50%;
-  background: #39745f;
+  background: var(--accent-fill);
   color: white;
 }
 .paperChoices span[data-paper="Dots"] {
@@ -1660,4 +1664,60 @@
   display: flex;
   font-size: 13px;
   color: var(--muted);
+}
+
+/* Contextual styles and compact object actions */
+.board .toggle.idleToggle {
+  display: flex;
+}
+.board .panel.contextPanel {
+  bottom: auto;
+  width: 180px;
+  padding: 8px 9px;
+  gap: 4px;
+}
+.board .panel.manualPanel {
+  top: 96px;
+  max-height: calc(100dvh - 166px);
+}
+.contextPanel h3 {
+  align-self: stretch;
+  font-size: 13px;
+  margin: 3px 4px 5px;
+}
+.styleLabel {
+  align-self: stretch;
+  font-size: 11px;
+  line-height: 1.4;
+  font-weight: 600;
+  color: var(--muted);
+  margin: 5px 4px 0;
+}
+.contextPanel .styleLabel + .opacity {
+  margin: 0 0 2px;
+}
+.contextPanel .grid {
+  row-gap: 4px;
+}
+.actionGroup {
+  display: grid;
+  gap: 3px;
+  margin-top: 4px;
+}
+.actionGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 3px;
+}
+.board .popover .actionGrid button {
+  white-space: normal;
+  padding: 0 8px;
+  justify-content: flex-start;
+  min-width: 0;
+  font-size: 13px;
+  height: 32px;
+}
+.popover .actionHint {
+  margin: 4px 8px 8px;
+  line-height: 1.5;
 }

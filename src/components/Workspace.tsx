@@ -25,7 +25,7 @@ import {
 import { WorkspaceSidebar, BoardName } from "./WorkspaceSidebar";
 import { MotionConfig } from "motion/react";
 import { Editor } from "../editor/Editor";
-import { Panels, TextEdit } from "./Panels";
+import { hasStyleContext, Panels, TextEdit } from "./Panels";
 import s from "./Board.module.css";
 
 const tools = [
@@ -175,7 +175,12 @@ export default function Workspace({
             Share
           </button>
           <button
-            className={s.toggle}
+            className={
+              s.toggle +
+              (!hasStyleContext(e) && tool !== "story"
+                ? " " + s.idleToggle
+                : "")
+            }
             aria-label="Styles"
             title={e.hint("styles", "Styles")}
             aria-pressed={showStyles}
