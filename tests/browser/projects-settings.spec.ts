@@ -301,3 +301,194 @@ test("paper creation and navigation do not close a resized sidebar mid-save", as
   await expect(button("Rename board")).toHaveText("Mobile paper");
   await expect(rail).toBeHidden();
 });
+
+test("rename stays in the paper row and options float without shifting the list", async ({ page }) => {
+  await page.goto("/?profile");
+  await page.waitForFunction(() => window.paperboard?.ready);
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const rail = page.getByLabel("Workspace sidebar");
+  const draft = page.getByLabel("New board name", { exact: true });
+  const rename = page.getByLabel("Rename paper", { exact: true });
+  await button("Toggle sidebar").click();
+  await button("New project").click();
+  await page.getByLabel("Project name", { exact: true }).fill("Design studio");
+  await page.getByLabel("Project name", { exact: true }).press("Enter");
+  await button("New paper in Design studio").click();
+  await draft.fill("Color study");
+  await draft.press("Enter");
+  await expect(button("Rename board")).toHaveText("Color study");
+  const member = await page.evaluate(() => window.paperboard.board.id);
+  await button("New file").click();
+  await draft.fill("Study notes");
+  await draft.press("Enter");
+  await expect(button("Rename board")).toHaveText("Study notes");
+  const active = await page.evaluate(() => window.paperboard.board.id);
+  const before = await button("Study notes").boundingBox();
+  await button("Options for Color study").press("Enter");
+  const menu = page.getByRole("group", { name: "Options for Color study", exact: true });
+  await expect(menu.getByRole("button", { name: "Rename", exact: true })).toBeFocused();
+  expect((await button("Study notes").boundingBox())?.y).toBe(before?.y);
+  await page.keyboard.press("Escape");
+  await expect(button("Options for Color study")).toBeFocused();
+  await button("Options for Color study").click();
+  await menu.getByRole("button", { name: "Rename", exact: true }).click();
+  await expect(rename).toBeFocused();
+  await expect(rename).toHaveCSS("border-top-width", "0px");
+  await expect(rename).toHaveCSS("box-shadow", "none");
+  await rename.fill("Do not save");
+  await rename.press("Escape");
+  await expect(button("Color study")).toBeVisible();
+  await button("Color study").press("F2");
+  await rename.fill("Palette study");
+  await rename.press("Enter");
+  await expect(button("Palette study")).toBeVisible();
+  expect(await page.evaluate(() => window.paperboard.board.id)).toBe(active);
+  await button("Palette study").press("F2");
+  await rename.fill("Paint study");
+  await button("Untitled").click();
+  await expect(button("Rename board")).toHaveText("Untitled");
+  await button("Paint study").click();
+  await expect(button("Rename board")).toHaveText("Paint study");
+  expect(await page.evaluate(() => window.paperboard.board.id)).toBe(member);
+  await button("Paint study").press("F2");
+  await rename.fill("Study notes");
+  await rename.press("Enter");
+  await expect(button("Rename board")).toHaveText("Study notes");
+  await expect(button("Study notes")).toHaveCount(2);
+  await page.reload();
+  await page.waitForFunction(id => window.paperboard?.ready && window.paperboard.board.id === id, member);
+  await button("Toggle sidebar").click();
+  await expect(button("Study notes")).toHaveCount(2);
+  await expect(button("Design studio 1")).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 560 });
+  await button("Options for Untitled").click();
+  const shortMenu = page.getByRole("group", { name: "Options for Untitled", exact: true });
+  await expect(shortMenu.getByLabel("Move to project")).toBeInViewport();
+  const bounds = await rail.boundingBox();
+  const overlay = await shortMenu.boundingBox();
+  expect(overlay!.y).toBeGreaterThanOrEqual(bounds!.y - 1);
+  expect(overlay!.y + overlay!.height).toBeLessThanOrEqual(bounds!.y + bounds!.height + 1);
+  await shortMenu.getByRole("button", { name: "Rename", exact: true }).click();
+  await expect(rename).toBeFocused();
+  await rename.press("Escape");
+});
+
+test("a delayed inactive rename settles before navigation and cannot act across a changed repository", async ({ page }) => {
+  await page.goto("/?profile");
+  await page.waitForFunction(() => window.paperboard?.ready);
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const draft = page.getByLabel("New board name", { exact: true });
+  const rename = page.getByLabel("Rename paper", { exact: true });
+  await button("Toggle sidebar").click();
+  const create = async (name: string) => {
+    await button("New file").click();
+    await draft.fill(name);
+    await draft.press("Enter");
+    await expect(button("Rename board")).toHaveText(name);
+    await page.evaluate(() => window.paperboard.flush());
+    return page.evaluate(() => window.paperboard.board.id);
+  };
+  const first = await create("Rename target");
+  await create("Active paper");
+  const hold = () => page.evaluate(id => {
+    const e = window.paperboard;
+    const repo = e.repo;
+    const before = repo.getBoard.bind(repo);
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    repo.getBoard = async key => {
+      const board = await before(key);
+      if (key === id) {
+        document.documentElement.dataset.fixtureRenameHeld = "true";
+        await gate;
+      }
+      return board;
+    };
+    window.addEventListener("fixture-release-rename-fetch", () => {
+      repo.getBoard = before;
+      release();
+    }, { once: true });
+  }, first);
+  await hold();
+  await button("Rename target").press("F2");
+  await rename.fill("Rename committed");
+  await button("Untitled").press("Enter");
+  await page.waitForFunction(() => document.documentElement.dataset.fixtureRenameHeld === "true");
+  await expect(button("Rename board")).toHaveText("Active paper");
+  await page.evaluate(() => {
+    delete document.documentElement.dataset.fixtureRenameHeld;
+    window.dispatchEvent(new Event("fixture-release-rename-fetch"));
+  });
+  await expect(button("Rename board")).toHaveText("Untitled");
+  await expect(button("Rename committed")).toBeVisible();
+
+  await hold();
+  await button("Rename committed").press("F2");
+  await rename.fill("Do not write across owners");
+  await rename.dispatchEvent("keydown", { key: "Enter", keyCode: 229, isComposing: false });
+  await expect(rename).toBeFocused();
+  await button("Active paper").press("Enter");
+  await page.waitForFunction(() => document.documentElement.dataset.fixtureRenameHeld === "true");
+  // Simulate changing only repository identity while the previous record
+  // is already fetched, without signing in or changing any real owner.
+  const stale = await page.evaluate(async () => {
+    const e = window.paperboard, repo = e.repo;
+    const replacement = Object.create(repo) as typeof repo;
+    let accesses = 0;
+    replacement.getBoard = async () => { accesses++; return undefined; };
+    replacement.saveBoard = async () => { accesses++; };
+    e.repo = replacement;
+    try {
+      delete document.documentElement.dataset.fixtureRenameHeld;
+      window.dispatchEvent(new Event("fixture-release-rename-fetch"));
+      await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+      return { accesses, current: e.board.name };
+    } finally { e.repo = repo; }
+  });
+  expect(stale).toEqual({ accesses: 0, current: "Untitled" });
+  expect(await page.evaluate(async id => (await window.paperboard.repo.getBoard(id))?.name, first)).toBe("Rename committed");
+  await expect(button("Rename committed")).toBeVisible();
+  await expect(button("Rename board")).toHaveText("Untitled");
+  await button("Active paper").press("Enter");
+  await expect(button("Rename board")).toHaveText("Active paper");
+});
+
+test("a delayed sidebar open cannot overwrite a newer edit to the origin paper", async ({page}) => {
+  await page.goto("/?profile");
+  await page.waitForFunction(() => window.paperboard?.ready);
+  const button = (name:string) => page.getByRole("button",{name,exact:true});
+  await button("Toggle sidebar").click();
+  await button("New file").click();
+  const draft=page.getByLabel("New board name",{exact:true});
+  await draft.fill("Origin paper");
+  await draft.press("Enter");
+  await expect(button("Rename board")).toHaveText("Origin paper");
+  await page.evaluate(()=>window.paperboard.flush());
+  await page.evaluate(()=>{
+    const e=window.paperboard,repo=e.repo;
+    const session=repo.session.bind(repo);
+    let release!:()=>void;
+    const gate=new Promise<void>(r=>{release=r;});
+    repo.session=async id=>{
+      const value=await session(id);
+      document.documentElement.dataset.fixtureSidebarOpen="true";
+      await gate;
+      return value;
+    };
+    window.addEventListener("fixture-release-sidebar-open",()=>{
+      repo.session=session;
+      release();
+    },{once:true});
+  });
+  await button("Untitled").press("Enter");
+  await page.waitForFunction(()=>document.documentElement.dataset.fixtureSidebarOpen==="true");
+  await page.evaluate(()=>{
+    window.paperboard.updateDetails({name:"Newer edit"});
+    window.dispatchEvent(new Event("fixture-release-sidebar-open"));
+  });
+  await expect(button("Rename board")).toHaveText("Newer edit");
+  await page.evaluate(()=>window.paperboard.flush());
+  await page.reload();
+  await page.waitForFunction(()=>window.paperboard?.ready);
+  await expect(button("Rename board")).toHaveText("Newer edit");
+});

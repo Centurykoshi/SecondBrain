@@ -1,5 +1,6 @@
 import { AccountButton } from "./AccountPanel";
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useLayoutEffect, useState, useRef } from "react";
+import { createPortal } from "react-dom";
 import { motion } from "motion/react";
 import {
   PanelsLeftBottom,
@@ -96,6 +97,11 @@ export function WorkspaceSidebar({ e }: Props) {
   const folderVersion = useRef(0);
   const projectInput = useRef<HTMLInputElement>(null);
   const paperInput = useRef<HTMLInputElement>(null);
+  const paperOptions = useRef<HTMLDivElement>(null);
+  const [railNode, setRailNode] = useState<HTMLElement | null>(null);
+  const keyboardOptions = useRef(false);
+  const renamePending = useRef<Promise<void> | null>(null);
+  const renameOwner = useRef<{ repo: Editor["repo"]; id: string } | null>(null);
   const [paperDraft, setPaperDraft] = useState<PaperDraft | null>(null);
   const paperDraftRef = useRef<PaperDraft | null>(null);
   const paperSubmitting = useRef(false);
@@ -143,8 +149,8 @@ export function WorkspaceSidebar({ e }: Props) {
       report("Enter a project name.");
       return;
     }
-    const selected = all.find((b) => b.id === moving);
-    if (!(await saveFolder(project, "create"))) return;
+    const selected = all.find((b) => b.id === moving), repo = e.repo;
+    if (!(await saveFolder(project, "create")) || repo !== e.repo || !e.ready) return;
     create("");
     setMoving("");
     show("");
@@ -164,7 +170,8 @@ export function WorkspaceSidebar({ e }: Props) {
     name = e.board.name;
   useEffect(() => {
     const dismiss = (ev: PointerEvent) => {
-      if (!(ev.target as Element).closest("[data-organize]")) show("");
+      const paper = (ev.target as Element).closest<HTMLElement>("[data-paper-entry]");
+      show((current) => paper?.dataset.paperEntry === current ? current : "");
       if (!(ev.target as Element).closest("[data-project]")) setPalette("");
     };
     document.addEventListener("pointerdown", dismiss);
@@ -173,20 +180,70 @@ export function WorkspaceSidebar({ e }: Props) {
       document.removeEventListener("pointerdown", dismiss);
     };
   }, []);
+  function paperEntry(key: string) {
+    return railNode && Array.from(railNode.querySelectorAll<HTMLElement>("[data-paper-entry]:not([data-paper-options])"))
+      .find((node) => node.dataset.paperEntry === key);
+  }
+  // Keep paper actions over the list, anchored to the row, without moving
+  // surrounding items. Scroll/resize repositions or dismisses an offscreen row.
+  useLayoutEffect(() => {
+    const panel = paperOptions.current, rail = railNode;
+    const entry = rail && Array.from(rail.querySelectorAll<HTMLElement>("[data-paper-entry]:not([data-paper-options])"))
+      .find((node) => node.dataset.paperEntry === options);
+    const list = entry?.closest<HTMLElement>("[data-paper-list]");
+    if (!panel || !entry || !list || !rail) return;
+    const position = () => {
+      const row = entry.getBoundingClientRect();
+      const visible = list.getBoundingClientRect();
+      if (row.bottom <= visible.top || row.top >= visible.bottom) {
+        show("");
+        return;
+      }
+      const bounds = rail.getBoundingClientRect();
+      const below = Math.max(0, bounds.bottom - row.bottom - 8);
+      const above = Math.max(0, row.top - bounds.top - 8);
+      panel.style.left = `${row.left - bounds.left + rail.scrollLeft + 2}px`;
+      panel.style.width = `${Math.max(0, row.width - 4)}px`;
+      panel.style.maxHeight = "none";
+      const naturalHeight = panel.scrollHeight;
+      const up = naturalHeight > below && above > below;
+      const height = Math.min(naturalHeight, up ? above : below);
+      panel.style.maxHeight = `${height}px`;
+      panel.style.top = `${(up ? row.top - height - 3 : row.bottom + 3) - bounds.top + rail.scrollTop}px`;
+    };
+    position();
+    if (keyboardOptions.current) {
+      keyboardOptions.current = false;
+      panel.querySelector<HTMLButtonElement>("button")?.focus();
+    }
+    const observer = new ResizeObserver(position);
+    observer.observe(list);
+    observer.observe(entry);
+    observer.observe(rail);
+    list.addEventListener("scroll", position, { passive: true });
+    rail.addEventListener("scroll", position, { passive: true });
+    window.addEventListener("resize", position);
+    return () => {
+      observer.disconnect();
+      list.removeEventListener("scroll", position);
+      rail.removeEventListener("scroll", position);
+      window.removeEventListener("resize", position);
+    };
+  }, [options, railNode]);
   useEffect(() => {
     let live = true;
-    const version = folderVersion.current;
+    const version = folderVersion.current, repo = e.repo;
+    const current = () => live && e.repo === repo && e.ready;
     void e
       .flush()
-      .then(async () =>
-        Promise.all([
-          e.repo.listBoards(),
-          (await e.repo.db).get("prefs", "projects:v1"),
-          (await e.repo.db).get("prefs", "folderTints:v1"),
-        ]),
-      )
-      .then(([saved, projects, colors]) => {
-        if (live) {
+      .then(async () => current() ? Promise.all([
+          repo.listBoards(),
+          (await repo.db).get("prefs", "projects:v1"),
+          (await repo.db).get("prefs", "folderTints:v1"),
+        ]) : undefined)
+      .then((result) => {
+        if (current() && result) {
+          const [saved, projects, colors] = result;
           setRows(saved);
           if (version === folderVersion.current) {
             setFolders(projects || []);
@@ -195,7 +252,7 @@ export function WorkspaceSidebar({ e }: Props) {
         }
       })
       .catch(() => {
-        if (live) e.message("This browser cannot list saved boards.");
+        if (current()) e.message("This browser cannot list saved boards.");
       });
     return () => {
       live = false;
@@ -234,30 +291,42 @@ export function WorkspaceSidebar({ e }: Props) {
   }
   async function switchTo(key: string, wasMobile = mobile()) {
     if (busy || !e.ready) return;
+    show("");
+    const repo = e.repo, source = e.board.id;
+    const current = () => e.repo === repo && e.ready;
+    const origin = () => current() && e.board.id === source;
     if (key === id) {
+      await renamePending.current;
+      if (!origin()) return;
       closeSmall(wasMobile);
       setMode("browse");
       return;
     }
     markBusy(true);
     try {
+      await renamePending.current;
+      if (!origin()) return;
       await e.flush();
-      if (e.failed || e.repo.volatile) {
-        e.message(
-          "Save a backup before switching. This board has unsaved changes.",
-        );
+      if (!origin()) return;
+      if (e.failed || repo.volatile) {
+        e.message("Save a backup before switching. This board has unsaved changes.");
         return;
       }
-      const board = await e.repo.getBoard(key);
+      const originBoard = e.board, originPage = e.pid;
+      const stillCurrent = () => origin() && e.board === originBoard && e.pid === originPage;
+      const board = await repo.getBoard(key);
+      if (!stillCurrent()) return;
       if (!board) throw Error("Board unavailable");
-      await e.open(board);
+      await e.open(board, stillCurrent);
+      if (!current() || e.board.id !== key) return;
       await e.flush();
+      if (!current() || e.board.id !== key) return;
       setMode("browse");
       filter("");
       fold(false);
       closeSmall(wasMobile);
     } catch {
-      e.message("Could not open that board. Check local storage.");
+      if (origin()) e.message("Could not open that board. Check local storage.");
     } finally {
       markBusy(false);
     }
@@ -298,24 +367,30 @@ export function WorkspaceSidebar({ e }: Props) {
     const wasMobile = mobile();
     paperSubmitting.current = true;
     if (activate) markBusy(true);
-    const repo = e.repo;
+    const repo = e.repo, source = e.board.id;
+    const current = () => e.repo === repo && e.ready;
+    const origin = () => current() && e.board.id === source;
     let saved = false;
     try {
+      await renamePending.current;
+      if (!current()) return;
       await e.flush();
-      if (e.repo !== repo) return;
+      if (!current()) return;
       if (e.failed || repo.volatile) {
         e.message(
           "Save a backup before creating a paper. This board has unsaved changes.",
         );
         return;
       }
+      const originBoard = e.board, originPage = e.pid;
+      const stillCurrent = () => origin() && e.board === originBoard && e.pid === originPage;
       const board = newBoard(title);
       if (draft.project) board.project = draft.project;
       // Without a session, the repo saves this paper without changing the
       // active board. CloudRepository also queues its normal sync.
       await repo.saveBoard(board);
       saved = true;
-      if (e.repo !== repo) return;
+      if (!current()) return;
       updatePaperDraft(null);
       setRows((prev) => [
         {
@@ -327,19 +402,19 @@ export function WorkspaceSidebar({ e }: Props) {
         ...prev,
       ]);
       refresh((v) => v + 1);
-      if (activate) {
-        await e.open(board);
+      if (activate && stillCurrent()) {
+        await e.open(board, stillCurrent);
+        if (!current() || e.board.id !== board.id) return;
         await e.flush();
+        if (!current() || e.board.id !== board.id) return;
         setMode("browse");
         filter("");
         fold(false);
         closeSmall(wasMobile);
       }
     } catch {
-      e.message(
-        saved
-          ? "Paper saved, but it could not be opened."
-          : "Could not create this paper. Try again.",
+      if (current()) e.message(
+        saved ? "Paper saved, but it could not be opened." : "Could not create this paper. Try again.",
       );
     } finally {
       paperSubmitting.current = false;
@@ -349,22 +424,67 @@ export function WorkspaceSidebar({ e }: Props) {
   async function change(row: Row, details: Details) {
     if (busy || !e.ready) return;
     markBusy(true);
+    const repo = e.repo;
+    const current = () => e.repo === repo && e.ready;
     try {
+      await renamePending.current;
+      if (!current()) return;
       if (row.id === e.board.id) {
         e.updateDetails(details);
         await e.flush();
       } else {
-        const board = await e.repo.getBoard(row.id);
+        const board = await repo.getBoard(row.id);
+        if (!current()) return;
         if (!board) throw Error();
-        await e.repo.saveBoard({ ...board, ...details });
+        if (row.id === e.board.id) {
+          e.updateDetails(details);
+          await e.flush();
+        } else await repo.saveBoard({ ...board, ...details });
       }
+      if (!current()) return;
       refresh((v) => v + 1);
       if (details.project) hide((h) => h.filter((x) => x !== details.project));
     } catch {
-      e.message("Could not update this paper. Try again.");
+      if (current()) e.message("Could not update this paper. Try again.");
     } finally {
       markBusy(false);
     }
+  }
+  function renamePaper(row: Row, title: string) {
+    const previous = renamePending.current;
+    const repo = e.repo;
+    const current = () => repo === e.repo && e.ready;
+    const task = (async () => {
+      try {
+        await previous;
+        if (!current()) return;
+        await e.flush();
+        if (!current()) return;
+        if (e.failed || repo.volatile) {
+          e.message("Save a backup before renaming. This board has unsaved changes.");
+          return;
+        }
+        if (row.id === e.board.id) {
+          e.updateDetails({ name: title });
+          await e.flush();
+        } else {
+          const board = await repo.getBoard(row.id);
+          if (!current()) return;
+          if (!board) throw Error();
+          if (row.id === e.board.id) {
+            e.updateDetails({ name: title });
+            await e.flush();
+          } else await repo.saveBoard({ ...board, name: title });
+        }
+        if (current()) refresh((v) => v + 1);
+      } catch {
+        if (current()) e.message("Could not rename this paper. Try again.");
+      }
+    })();
+    renamePending.current = task;
+    void task.finally(() => {
+      if (renamePending.current === task) renamePending.current = null;
+    });
   }
   async function saveFolder(
     project: string,
@@ -417,33 +537,45 @@ export function WorkspaceSidebar({ e }: Props) {
     const rename = () => {
       clearTimeout(timer.current);
       show("");
+      renameOwner.current = { repo: e.repo, id: b.id };
       edit(b.id);
     };
     return (
-      <div key={b.id} data-organize="" className={s.entry}>
+      <div key={b.id} data-organize="" data-paper-entry={b.id} className={s.entry}>
         {editing === b.id ? (
-          <input
-            className={s.rename}
-            autoFocus
-            aria-label="Rename paper"
-            defaultValue={b.name}
-            maxLength={150}
-            onFocus={(ev) => ev.target.select()}
-            onKeyDown={(ev) => {
-              if (ev.nativeEvent.isComposing) return;
-              if (ev.key === "Escape") {
-                ev.stopPropagation();
-                ev.currentTarget.value = b.name;
-                ev.currentTarget.blur();
-              }
-              if (ev.key === "Enter") ev.currentTarget.blur();
-            }}
-            onBlur={(ev) => {
-              edit("");
-              const value = ev.target.value.trim();
-              if (value && value !== b.name) void change(b, { name: value });
-            }}
-          />
+          <div className={s.fileLine} data-active={b.id === id}>
+            <div className={s.projectNameDraft}>
+              <FileText style={{ color: b.labelColor, fill: b.labelColor ? b.labelColor + "25" : undefined }} />
+              <input
+                className={s.paperRename}
+                autoFocus
+                aria-label="Rename paper"
+                defaultValue={b.name}
+                maxLength={150}
+                style={{ color: b.labelColor, fontWeight: b.id === id ? 600 : undefined }}
+                onFocus={(ev) => ev.currentTarget.select()}
+                onKeyDown={(ev) => {
+                  if (ev.nativeEvent.isComposing || ev.nativeEvent.keyCode === 229) return;
+                  if (ev.key !== "Escape" && ev.key !== "Enter") return;
+                  ev.preventDefault();
+                  ev.stopPropagation();
+                  if (ev.key === "Escape") ev.currentTarget.value = b.name;
+                  const entry = ev.currentTarget.closest<HTMLElement>("[data-paper-entry]");
+                  ev.currentTarget.blur();
+                  requestAnimationFrame(() => entry?.querySelector<HTMLButtonElement>("button")?.focus());
+                }}
+                onBlur={(ev) => {
+                  edit("");
+                  const owner = renameOwner.current;
+                  renameOwner.current = null;
+                  const title = ev.currentTarget.value.trim();
+                  if (owner?.id === b.id && owner.repo === e.repo && e.ready && title && title !== b.name)
+                    renamePaper(b, title);
+                }}
+              />
+            </div>
+            <button type="button" aria-label="Paper options while renaming" disabled><Ellipsis /></button>
+          </div>
         ) : (
           <div className={s.fileLine} data-active={b.id === id}>
             <button
@@ -459,14 +591,14 @@ export function WorkspaceSidebar({ e }: Props) {
               onClick={(ev) => {
                 clearTimeout(timer.current);
                 if (ev.detail > 1) return;
-                const wasMobile = mobile();
+                const wasMobile = mobile(), repo = e.repo, source = e.board.id;
+                const openPaper = () => {
+                  if (e.repo === repo && e.ready && e.board.id === source)
+                    void switchTo(b.id, wasMobile);
+                };
                 if (!ev.detail || matchMedia("(pointer:coarse)").matches)
-                  void switchTo(b.id, wasMobile);
-                else
-                  timer.current = window.setTimeout(
-                    () => void switchTo(b.id, wasMobile),
-                    300,
-                  );
+                  openPaper();
+                else timer.current = window.setTimeout(openPaper, 300);
               }}
             >
               <FileText
@@ -480,9 +612,11 @@ export function WorkspaceSidebar({ e }: Props) {
             <button
               aria-label={"Options for " + b.name}
               aria-expanded={open}
-              onClick={() => {
+              aria-controls={open ? `paper-options-${b.id}` : undefined}
+              onClick={(ev) => {
                 clearTimeout(timer.current);
                 create("");
+                keyboardOptions.current = !open && ev.detail === 0;
                 show(open ? "" : b.id);
               }}
             >
@@ -490,13 +624,17 @@ export function WorkspaceSidebar({ e }: Props) {
             </button>
           </div>
         )}
-        {open && (
+        {open && railNode && createPortal(
           <div
-            className={s.organize}
-            ref={(node) => {
-              if (node && !creating) node.scrollIntoView({ block: "nearest" });
-            }}
+            className={`${s.files} ${s.paperOptions}`}
+            data-paper-entry={b.id}
+            data-paper-options=""
+            id={`paper-options-${b.id}`}
+            role="group"
+            aria-label={`Options for ${b.name}`}
+            ref={paperOptions}
           >
+            <div className={s.organize}>
             <button onClick={rename}>
               <PencilLine />
               Rename
@@ -544,7 +682,8 @@ export function WorkspaceSidebar({ e }: Props) {
                 <option value=":new:">New project…</option>
               </select>
             </label>
-          </div>
+            </div>
+          </div>, railNode
         )}
       </div>
     );
@@ -591,12 +730,21 @@ export function WorkspaceSidebar({ e }: Props) {
       />
       <motion.aside
         aria-label="Workspace sidebar"
+        ref={setRailNode}
         data-popup=""
         className={s.sidebar}
         initial={{ x: -48, opacity: 0 }}
         animate={{ x: 0, opacity: 1 }}
         transition={{ duration: e.reduce ? 0 : 0.16, ease: "easeOut" }}
         onKeyDown={(ev) => {
+          if (ev.nativeEvent.isComposing || ev.nativeEvent.keyCode === 229) return;
+          if (ev.key === "Escape" && options) {
+            ev.stopPropagation();
+            const entry = paperEntry(options);
+            show("");
+            requestAnimationFrame(() => entry?.querySelector<HTMLButtonElement>("button[aria-expanded]")?.focus());
+            return;
+          }
           if (ev.key === "Escape" && paperDraftRef.current) {
             ev.stopPropagation();
             cancelPaper();
@@ -734,7 +882,7 @@ export function WorkspaceSidebar({ e }: Props) {
           )}
         </div>
         <div className={s.rule} />
-        <div className={s.files} aria-label="Recent boards">
+        <div className={s.files} aria-label="Recent boards" data-paper-list="">
           {!collapsed && (
             <>
               <div className={s.projectsTitle}>

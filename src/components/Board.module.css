@@ -1274,12 +1274,12 @@
   width: 16px;
   height: 16px;
 }
-.board .sidebar .files input.rename {
-  width: 100%;
-  height: 34px;
-  border: 1px solid var(--blue);
-  padding-left: 9px;
+.board .sidebar .files input.paperRename {
+  border: 0;
+  box-shadow: none;
+  outline: none;
 }
+.dark .entry .paperRename { filter: brightness(1.5); }
 .organize {
   padding: 6px;
   margin: 4px 2px 9px;
@@ -1287,6 +1287,36 @@
   background: var(--chrome);
   box-shadow: var(--shadow);
   font-size: 13px;
+}
+.board .sidebar .paperOptions {
+  position: absolute;
+  z-index: 12;
+  min-height: 0;
+  flex: none;
+  margin: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--chrome);
+  border-radius: 10px;
+  box-shadow: var(--shadow);
+}
+.board .sidebar .paperOptions > .organize {
+  margin: 0;
+  box-shadow: none;
+}
+.board .sidebar .paperOptions .swatches button {
+  height: 20px;
+  min-height: 20px;
+  width: 20px;
+  min-width: 20px;
+}
+@media (max-width: 819px) {
+  .board .sidebar .paperOptions .swatches button {
+    height: 24px;
+    min-height: 24px;
+    width: 24px;
+    min-width: 24px;
+  }
 }
 .swatches {
   justify-content: space-between;
