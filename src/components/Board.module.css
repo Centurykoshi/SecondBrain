@@ -679,19 +679,12 @@
   font-size: 15px;
   letter-spacing: -0.45px;
 }
-.logo {
-  display: grid;
-  place-items: center;
-  background: var(--ink);
-  color: var(--chrome);
-  width: 21px;
-  height: 21px;
-  border-radius: 6px;
-}
-.board .logo svg {
-  width: 14px;
-  height: 14px;
-  stroke-width: 2.3;
+.board svg.logo {
+  width: 26px;
+  height: 26px;
+  flex: none;
+  fill: #fff;
+  stroke: none;
 }
 .sidebar .workspaceLabel {
   align-self: start;

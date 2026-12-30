@@ -3,7 +3,6 @@ import { useEffect, useLayoutEffect, useState, useRef } from "react";
 import { createPortal } from "react-dom";
 import { motion } from "motion/react";
 import {
-  PanelsLeftBottom,
   Folder,
   Plus,
   Ellipsis,
@@ -766,9 +765,15 @@ export function WorkspaceSidebar({ e }: Props) {
         }}
       >
         <div className={s.brandLine}>
-          <span className={s.logo}>
-            <PanelsLeftBottom />
-          </span>
+          <svg aria-hidden="true" className={s.logo} viewBox="0 0 64 64" fill="#fff">
+            <rect width="64" height="64" rx="15" fill="#2025da"/>
+            <path d="M6 46Q20 42 32 52Q44 42 58 46V51Q43 48 34 56Q32 58 30 56Q21 48 6 51Z"/>
+            <g id="second-brain-page">
+              <path d="M30.5 47C24 42 17 41 10 42C5 42 3 35 7.5 30.5C3 26 6 20 11 19C10 14 14 11 18 11C21 4 30.5 6 30.5 12Z"/>
+              <path d="M23 13Q21 18 26 21M16 18Q19 16 23 18M12 25C14 31 22 23 26 32M11 37Q11 33 16 33L18 31" fill="none" stroke="#2025da" strokeWidth="2.8" strokeLinecap="round"/>
+            </g>
+            <use href="#second-brain-page" transform="translate(64 0) scale(-1 1)"/>
+          </svg>
           <strong>Second Brain</strong>
           <button
             onClick={() => make()}
