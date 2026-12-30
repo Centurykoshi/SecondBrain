@@ -1,5 +1,6 @@
 "use client";
 import type { Account } from "../storage/cloud";
+import { Voice } from "./Voice";
 import { AccountPanel } from "./AccountPanel";
 import { useLayoutEffect, useState, useRef } from "react";
 import { useShallow } from "zustand/react/shallow";
@@ -269,6 +270,7 @@ export default function Workspace({
                   </div>
                 )}
               </div>
+              <Voice e={e} />
               <SaveStatus e={e} />
               <button
                 className={s.share + " " + s.blue}

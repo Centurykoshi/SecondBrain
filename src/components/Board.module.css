@@ -1976,3 +1976,63 @@
 @container (max-width: 400px) {
   .board .surface .page { max-width: 44px; }
 }
+
+.board .voice {
+  position:absolute;
+  top:9px;
+  right: 82px;
+  z-index: 2;
+  color:var(--canvas-ink);
+}
+.board .saveStatus {right:119px;}
+.board .voice > button {
+  min-width:32px;
+  width:32px;
+  height:32px;
+  background:var(--canvas-bg);
+  border-radius:9px;
+}
+.board .voice > button[data-live=true] {
+  color:white;
+  background:var(--accent-fill);
+  box-shadow:0 0 0 3px color-mix(in srgb,var(--accent-fill) 14%, transparent);
+}
+.board .voice > button svg {width:17px;height:17px;}
+.voiceAsk {
+  position:absolute;
+  top:40px;
+  right:190px;
+  width:min(282px,calc(100cqw - 68px));
+  padding:16px;
+  border:1px solid var(--line);
+  border-radius:13px;
+  box-shadow:0 6px 24px #12181e22;
+  font-size:14px;
+  color:var(--ink);
+  background:var(--paper);
+}
+.voiceAsk p {line-height:1.45;font-size:13px;color:var(--muted);margin:6px 0 12px;}
+.voiceAsk > div {display:flex;justify-content:flex-end;gap:8px;}
+.board .voiceAsk button {padding:0 12px;font-size:13px;height:32px;}
+.board .surface .top {max-width:calc(100% - 311px);}
+@container(max-width:720px){
+ .board .voice{right:76px}
+ .board .saveStatus{right:110px}
+ .board .surface .top{max-width:calc(100% - 151px)}
+}
+@container(max-width:360px){
+ .board .voice{right:65px}
+ .board .saveStatus{right:97px}
+ .board .surface .top{max-width:calc(100% - 136px)}
+ .board .surface .top .separator {display:none}
+}
+
+@container (max-width: 720px) {
+  .voiceAsk {right: 20px;}
+}
+@container (max-width: 440px) {
+  .voiceAsk {right: -16px;}
+}
+@container (max-width: 360px) {
+  .voiceAsk {right: -10px;}
+}

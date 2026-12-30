@@ -235,6 +235,7 @@ export const shapeSchema = rect
     portal: portalSchema.optional(),
     photo: photo.optional(),
     noteTape: noteTape.optional(),
+    caption: flag.optional(),
     text: z.string().max(200000).optional(),
     points: z
       .array(z.tuple([num, num, unit]))

@@ -1,0 +1,287 @@
+import { useState, useEffect, useRef } from "react";
+import { Mic, MicOff, AudioLines, LoaderCircle } from "lucide-react";
+import type { Editor } from "../editor/Editor";
+import { destination, phrases, wave } from "../features/dictation";
+import s from "./Board.module.css";
+
+const key = "second-brain:voice-v1";
+type Mode = "ask" | "on" | "off";
+type Phase = "idle" | "starting" | "listening" | "writing";
+
+export function Voice({ e }: { e: Editor }) {
+  const [mode, setMode] = useState<Mode>("ask");
+  const [visible, setVisible] = useState(true);
+  const [phase, setPhase] = useState<Phase>("idle");
+  const [prompt, setPrompt] = useState(false);
+
+  const generation = useRef(0);
+  const row = e.state.edit ?? (e.ids.size === 1 ? e.selected[0] : undefined);
+  const target =
+    visible &&
+    e.ready &&
+    !e.walking &&
+    !e.state.popup &&
+    e.state.tool === "select" &&
+    row &&
+    !row.portal &&
+    !row.locked &&
+    ["note", "text", "image"].includes(row.kind)
+      ? row
+      : undefined;
+  const id = target?.id;
+  const scope = e.board.id + "/" + e.pid;
+  function choose(next: Mode) {
+    setMode(next);
+    setPrompt(false);
+    try {
+      localStorage.setItem(key, next);
+    } catch {}
+  }
+  useEffect(() => {
+    try {
+      const v = localStorage.getItem(key);
+      if (v === "on" || v === "off") setMode(v);
+    } catch {}
+    const hide = () => {
+      generation.current++;
+      setVisible(false);
+    };
+    const show = () => setVisible(!document.hidden);
+    const visibility = () => (document.hidden ? hide() : show());
+    visibility();
+    document.addEventListener("visibilitychange", visibility);
+    window.addEventListener("pagehide", hide);
+    window.addEventListener("pageshow", show);
+    return () => {
+      generation.current++;
+      document.removeEventListener("visibilitychange", visibility);
+      window.removeEventListener("pagehide", hide);
+      window.removeEventListener("pageshow", show);
+    };
+  }, []);
+  useEffect(() => {
+    setPhase("idle");
+    if (mode !== "on" || !target) return;
+    const write = destination(e, target);
+    const epoch = generation.current;
+    let closed = false,
+      discard = false;
+    let ctx: AudioContext | undefined,
+      stream: MediaStream | undefined,
+      node: AudioWorkletNode | undefined;
+    let chain = Promise.resolve(),
+      queued = 0;
+    const valid = () => !discard && epoch === generation.current;
+    const fail = (error: string) => {
+      if (!valid()) return;
+      e.message(error);
+      if (!closed) {
+        choose("off");
+        setPhase("idle");
+        dispose(true);
+      }
+    };
+    const detector = phrases((frames) => {
+      if (!valid()) return;
+      if (queued >= 3) {
+        fail("Transcription is falling behind. Pause and try again.");
+        return;
+      }
+      queued++;
+      if (!closed) setPhase("writing");
+      chain = chain
+        .then(async () => {
+          if (!valid()) return;
+          const result = await fetch("/api/dictate", {
+            method: "POST",
+            headers: { "Content-Type": "audio/wav" },
+            body: wave(frames),
+            signal: AbortSignal.timeout(24000),
+          });
+          const data = await result.json();
+          if (!result.ok) {
+            fail(data.error || "Voice typing paused. Try again.");
+            return;
+          }
+          if (valid() && data.text) write(data.text);
+        })
+        .catch(() =>
+          fail("Voice typing lost its connection. Please try again."),
+        )
+        .finally(() => {
+          queued--;
+          if (!closed && !queued) setPhase("listening");
+        });
+    });
+    function dispose(cancel = false) {
+      if (closed) return;
+      closed = true;
+      discard = cancel;
+      if (!cancel) detector.flush();
+      node?.disconnect();
+      if (node) node.port.onmessage = null;
+      stream?.getTracks().forEach((t) => t.stop());
+      if (ctx && ctx.state !== "closed") void ctx.close();
+    }
+    function cancel(ev: KeyboardEvent) {
+      if (ev.key === "Escape") {
+        dispose(true);
+        setPhase("idle");
+      }
+    }
+    window.addEventListener("keydown", cancel, true);
+    async function start() {
+      if (closed || document.hidden) return;
+      if (e.gesture) {
+        timer = window.setTimeout(start, 100);
+        return;
+      }
+      setPhase("starting");
+      try {
+        if (!navigator.mediaDevices?.getUserMedia || !window.AudioWorkletNode) {
+          fail("Open in Chrome or Safari with microphone access.");
+          return;
+        }
+        ctx = new AudioContext();
+        const context = ctx;
+        void context.resume().catch(() => {});
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            noiseSuppression: true,
+            echoCancellation: true,
+            autoGainControl: true,
+          },
+        });
+        if (closed) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
+        await context.audioWorklet.addModule("/voice-input.js");
+        if (closed) return;
+        if (context.state !== "running") {
+          fail("Tap the mic to resume voice typing.");
+          return;
+        }
+        const source = context.createMediaStreamSource(stream);
+        node = new AudioWorkletNode(context, "voice-input");
+        node.port.onmessage = (ev) => {
+          if (!closed && !document.hidden) detector.push(ev.data);
+        };
+        source.connect(node);
+        node.connect(context.destination);
+        stream.getAudioTracks()[0].onended = () => {
+          if (!closed) fail("Microphone disconnected.");
+        };
+        setPhase("listening");
+        timer = window.setTimeout(() => {
+          dispose();
+          setPhase("idle");
+          e.message(
+            "Voice paused after two minutes. Deselect and select again to resume.",
+          );
+        }, 120000);
+      } catch (err) {
+        if (!closed)
+          fail(
+            err instanceof DOMException && err.name === "NotAllowedError"
+              ? "Microphone blocked. Allow microphone access and tap the mic again."
+              : "Could not start the microphone. Check your browser permissions.",
+          );
+      }
+    }
+    let timer = window.setTimeout(start, 180);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("keydown", cancel, true);
+      dispose();
+    };
+    // Track the destination by ID, not by object identity on every edit.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [e, id, mode, scope]);
+  const active = phase === "listening" || phase === "writing";
+  const Icon =
+    mode === "off"
+      ? MicOff
+      : phase === "writing" || phase === "starting"
+        ? LoaderCircle
+        : active
+          ? AudioLines
+          : Mic;
+  const label =
+    mode === "off"
+      ? "Enable voice typing"
+      : phase === "writing"
+        ? "Transcribing · Turn off voice typing"
+        : active
+          ? "Listening · Turn off voice typing"
+          : phase === "starting"
+            ? "Starting microphone"
+            : mode === "ask"
+              ? "Set up voice typing"
+              : "Voice typing on · Select text, a note, or a photo";
+  const ask =
+    mode === "ask" &&
+    !e.state.popup &&
+    !e.state.showStyles &&
+    (prompt || !!target);
+  return (
+    <div
+      className={s.voice}
+      data-voice-control=""
+      onPointerDown={(ev) => ev.preventDefault()}
+    >
+      <button
+        type="button"
+        aria-label={label}
+        title={label}
+        aria-pressed={mode !== "off"}
+        data-live={active}
+        onClick={() => {
+          if (mode === "ask") {
+            if (ask) choose("off");
+            else {
+              if (e.state.showStyles) e.ui.setState({ showStyles: false });
+              setPrompt(true);
+            }
+          } else if (mode === "off") {
+            choose("on");
+            if (!target)
+              e.message(
+                "Select a photo, note or text, or drag an empty area to dictate.",
+              );
+          } else choose("off");
+        }}
+      >
+        <Icon
+          className={
+            phase === "writing" || phase === "starting" ? s.syncBusy : undefined
+          }
+        />
+      </button>
+      {ask && (
+        <div className={s.voiceAsk} role="group" aria-label="Voice typing">
+          <strong>Type by speaking</strong>
+          <p>
+            Listen automatically when you select a photo, note, text or empty
+            area. Speech clips go to Gemini for transcription.
+          </p>
+          <div>
+            <button onClick={() => choose("off")}>Turn off</button>
+            <button
+              className={s.blue}
+              onClick={() => {
+                choose("on");
+                if (!target)
+                  e.message(
+                    "Select a photo, note, text or empty area to start.",
+                  );
+              }}
+            >
+              Enable mic
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

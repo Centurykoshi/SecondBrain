@@ -66,7 +66,7 @@ export async function POST(req: Request) {
   )
     return json({ error: "Invalid audio request." }, 403);
   const length = Number(req.headers.get("content-length"));
-  if (!req.body || !Number.isInteger(length) || length < 2048 || length > limit)
+  if (!req.body || !Number.isInteger(length) || length > limit)
     return json({ error: "Please dictate a shorter phrase." }, 413);
   const ip = req.headers.get("x-real-ip") || "";
   const id = isIP(ip) ? ip : "local";
@@ -80,7 +80,9 @@ export async function POST(req: Request) {
   budgets.set(id, count + 1);
   const bytes = Buffer.from(await req.arrayBuffer());
   if (
-    bytes.length !== length ||
+    bytes.length < 2048 ||
+    bytes.length > limit ||
+    (length > 0 && bytes.length !== length) ||
     bytes.toString("ascii", 0, 4) !== "RIFF" ||
     bytes.toString("ascii", 8, 12) !== "WAVE" ||
     bytes.readUInt32LE(24) !== 16000 ||

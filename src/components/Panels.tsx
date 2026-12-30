@@ -542,6 +542,7 @@ export function TextEdit({ e, shape }: { e: Editor; shape: Shape }) {
       ref={ref}
       className={s.editor + (area ? " " + s.areaEditor + (pending ? " " + s.areaPending : "") : "")}
       aria-label={area ? "Type in selected area" : "Edit text"}
+      data-voice-editor=""
       data-area-input={area ? "true" : undefined}
       data-area-pending={area && pending ? "true" : undefined}
       maxLength={200000}
@@ -604,7 +605,7 @@ export function TextEdit({ e, shape }: { e: Editor; shape: Shape }) {
             : shape.color,
         textDecoration: shape.underline ? "underline" : "none",
         transform: "rotate(" + shape.rotation + "rad)",
-        background: shape.kind === "note" ? shape.paper : "transparent",
+        background: shape.kind === "note" ? shape.paper : shape.caption ? "#131820ba" : "transparent",
         overflowY: shape.kind === "note" ? "auto" : "hidden",
       }}
     />

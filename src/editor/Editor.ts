@@ -224,7 +224,10 @@ export class Editor extends View {
     })();
     // Blank destinations are never pointer targets. Cancel at the next
     // deliberate pointer action before its normal canvas/tool/board handler.
-    document.addEventListener("pointerdown", () => this.dismissEmptyArea(), { ...opt, capture: true });
+    document.addEventListener("pointerdown", (ev) => {
+      if (!(ev.target instanceof Element && ev.target.closest("[data-voice-control]")))
+        this.dismissEmptyArea();
+    }, { ...opt, capture: true });
     top.addEventListener("pointerdown", this.down, opt);
     top.addEventListener("pointermove", this.move, opt);
     top.addEventListener("pointerup", this.up, opt);

@@ -275,6 +275,12 @@ export function paint(c: C, s: Shape, o: Paint) {
       if (o.clips) tape(c, s);
     }
     if (text) {
+      if (s.caption && s.kind === "text") {
+        c.fillStyle = "#131820ba";
+        c.beginPath();
+        c.roundRect(-s.fontSize*.4, -s.fontSize*.2, w+s.fontSize*.8, h+s.fontSize*.4, s.fontSize*.24);
+        c.fill();
+      }
       const { n, lines, pad, h: height } = text;
       c.beginPath();
       c.rect(0, 0, w, h);
