@@ -1,0 +1,132 @@
+.list {
+  display: grid;
+  gap: 8px;
+  text-align: left;
+  padding: 5px;
+}
+.list header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.list header b {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  font-weight: 600;
+}
+.list p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.list ol {
+  display: grid;
+  gap: 5px;
+  max-height: min(45vh, 350px);
+  overflow: auto;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.list li {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  background: var(--flat);
+  border-radius: 7px;
+  padding: 6px 3px;
+  min-width: 0;
+}
+.list .index {
+  font-size: 10px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.list .label {
+  flex: 1;
+  min-width: 0;
+}
+.list input {
+  width: 100%;
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  padding: 2px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.list small {
+  display: block;
+  font-size: 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+}
+.list button {
+  font-size: 12px;
+}
+.list li button {
+  width: 22px;
+  min-width: 22px;
+  height: 24px;
+  min-height: 24px;
+  padding: 0;
+  justify-content: center;
+}
+.list svg,
+.transport svg {
+  width: 15px;
+  height: 15px;
+  stroke-width: 1.7;
+}
+.list .order {
+  display: grid;
+}
+.list .order button {
+  height: 17px;
+  min-height: 17px;
+}
+.list .primary {
+  background: var(--soft);
+  font-weight: 600;
+}
+.transport {
+  position: absolute;
+  z-index: 12;
+  bottom: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 5px;
+  max-width: calc(100% - 20px);
+  border-radius: 11px;
+  background: var(--chrome, var(--paper));
+  box-shadow: var(--shadow);
+}
+.transport .now {
+  display: grid;
+  min-width: 0;
+  max-width: min(180px, 40cqw);
+  padding: 0 5px;
+}
+.transport strong {
+  font-size: 13px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.transport small {
+  font-size: 10px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.transport button:disabled,
+.list button:disabled {
+  opacity: 0.4;
+}

@@ -9,6 +9,9 @@ import {
   type TrailInput,
   type Board,
   type Portal,
+  type StoryFrame,
+  type Tool,
+  storyFrameSchema,
   portalSchema,
   normalizeReferenceUrl,
   referenceSchema,
@@ -30,6 +33,7 @@ import { paint, texture } from "./render";
 import { Cache } from "../features/cache";
 import { prepare } from "../features/prepare";
 import { portalPreview } from "../features/portal";
+import { availableStoryFrames, frameCamera } from "../features/storyboard";
 import { pack, restoreArchive } from "../storage/archive";
 import {
   compose,
@@ -137,6 +141,9 @@ export class View extends Document {
     this.w = w;
     this.h = h;
     this.dpr = dpr;
+    const walk = this.walking;
+    if (walk && this.walkState)
+      this.walkState.viewCamera = frameCamera(walk.frame.rect, w, h);
     // A canvas dimension assignment erases its bitmap, even for the same value.
     const width = Math.round(w * dpr),
       height = Math.round(h * dpr);
@@ -149,7 +156,23 @@ export class View extends Document {
     this.full = true;
     this.draw();
   }
+  override get cam() {
+    const walk = this.walkState;
+    return walk && walk.board === this.board.id ? walk.viewCamera : super.cam;
+  }
+  override get session() {
+    const normal = super.session;
+    const walk = this.walkState;
+    return walk && walk.board === this.board.id
+      ? { ...normal, page: walk.page }
+      : normal;
+  }
   camera(c: Camera) {
+    if (this.walkState?.board === this.board.id) {
+      this.walkState.viewCamera = c;
+      this.invalidate();
+      return;
+    }
     this.cameras[this.pid] = c;
     this.invalidate();
     this.schedule();
@@ -375,6 +398,19 @@ export class View extends Document {
           a.stroke();
         }
       }
+    }
+    const walk = this.walking;
+    if (walk) {
+      const v = this.viewport,
+        r = walk.frame.rect;
+      a.fillStyle = this.state.dark ? "#00000063" : "#24241b42";
+      a.beginPath();
+      a.rect(v.x, v.y, v.w, v.h);
+      a.rect(r.x, r.y, r.w, r.h);
+      a.fill("evenodd");
+      a.strokeStyle = this.state.dark ? "#ffffff65" : "#3b352c55";
+      a.lineWidth = 1 / z;
+      a.strokeRect(r.x, r.y, r.w, r.h);
     }
     a.strokeStyle = "#e54a76";
     const v = this.viewport,
@@ -932,6 +968,163 @@ export class View extends Document {
       this.message(
         "Unable to restore this backup. Check the file and available storage.",
       );
+    }
+  }
+  private walkState?: {
+    board: string;
+    frame: string;
+    page: string;
+    camera: Camera;
+    viewCamera: Camera;
+    tool: Tool;
+    ids: string[];
+  };
+  get storyFrames() {
+    return this.board.storyFrames || [];
+  }
+  private walkCache?: { board: Board; frames: StoryFrame[] };
+  get walkFrames() {
+    if (this.walkCache?.board !== this.board)
+      this.walkCache = {
+        board: this.board,
+        frames: availableStoryFrames(this.board),
+      };
+    return this.walkCache.frames;
+  }
+  get walking() {
+    const walk = this.walkState;
+    if (!walk || walk.board !== this.board.id) return undefined;
+    const frames = this.walkFrames,
+      index = frames.findIndex((f) => f.id === walk.frame);
+    return index < 0 || frames[index].page !== this.pid
+      ? undefined
+      : { frame: frames[index], index, total: frames.length };
+  }
+  addStoryFrame(label = "") {
+    if (!this.story) return false;
+    if (this.storyFrames.length >= 100) {
+      this.message("This storyboard already has 100 frames.");
+      return false;
+    }
+    const parsed = storyFrameSchema.safeParse({
+      id: uid(),
+      page: this.pid,
+      label:
+        label.trim().slice(0, 120) || "Frame " + (this.storyFrames.length + 1),
+      rect: { ...this.story },
+    });
+    if (!parsed.success) {
+      this.message("Choose a valid Story Frame first.");
+      return false;
+    }
+    this.commitStoryFrames([...this.storyFrames, parsed.data]);
+    this.message("Frame added to storyboard.");
+    return true;
+  }
+  changeStoryFrame(
+    id: string,
+    action: "rename" | "up" | "down" | "remove",
+    label = "",
+  ) {
+    const frames = this.storyFrames.slice(),
+      source = frames.findIndex((f) => f.id === id);
+    if (source < 0) return;
+    if (action === "rename") {
+      const text = label.trim().slice(0, 120);
+      if (!text || text === frames[source].label) return;
+      frames[source] = { ...frames[source], label: text };
+    } else if (action === "remove") frames.splice(source, 1);
+    else {
+      const dest = source + (action === "up" ? -1 : 1);
+      if (dest < 0 || dest >= frames.length) return;
+      frames.splice(dest, 0, frames.splice(source, 1)[0]);
+    }
+    this.commitStoryFrames(frames);
+  }
+  startWalk(id?: string) {
+    if (!this.portalNavigationReady) {
+      this.message("Finish the current edit or import first.");
+      return false;
+    }
+    const frames = this.walkFrames,
+      start = id ? frames.find((f) => f.id === id) : frames[0];
+    if (!start) {
+      this.message("Add a Story Frame to begin.");
+      return false;
+    }
+    if (!this.walking)
+      this.walkState = {
+        board: this.board.id,
+        frame: start.id,
+        page: this.pid,
+        camera: { ...this.cam },
+        viewCamera: { ...this.cam },
+        tool: this.state.tool,
+        ids: [...this.ids],
+      };
+    this.showWalkFrame(start);
+    return true;
+  }
+  private showWalkFrame(frame: StoryFrame) {
+    if (!this.walkState || this.board.id !== this.walkState.board) return;
+    this.walkState.frame = frame.id;
+    super.tool("select");
+    // Presentation state is transient. Do not visit via the persisted page action,
+    // nor write fit cameras into the user's per-page editing camera map.
+    this.pid = frame.page;
+    this.walkState.viewCamera = frameCamera(frame.rect, this.w, this.h);
+    this.ids = new Set();
+    this.rebuild();
+    this.refresh();
+  }
+  stepWalk(delta: number) {
+    const walk = this.walking;
+    if (!walk) return;
+    const target = this.walkFrames[walk.index + delta];
+    if (target) this.showWalkFrame(target);
+  }
+  stopWalk(restore = true) {
+    const previous = this.walkState;
+    this.walkState = undefined;
+    if (!previous || this.board.id !== previous.board) return;
+    if (
+      restore &&
+      this.board.pages.some((p) => p.id === previous.page && !p.deleted)
+    ) {
+      super.pageAction("open", previous.page);
+      this.camera({ ...previous.camera });
+      super.tool(previous.tool);
+      this.select(previous.ids.filter((id) => this.byId.has(id)));
+    }
+    this.refresh();
+  }
+  override async open(board?: Board, stillCurrent?: () => boolean) {
+    this.stopWalk();
+    return super.open(board, stillCurrent);
+  }
+  override tool(tool: Tool) {
+    if (this.walking) this.stopWalk();
+    super.tool(tool);
+  }
+  override pageAction(action: string, id = this.pid, name = "") {
+    // An explicit page action exits the presentation rather than accidentally editing the wrong frame.
+    if (this.walking) this.stopWalk(false);
+    super.pageAction(action, id, name);
+  }
+  async exportWalkFrame() {
+    const walk = this.walking;
+    if (!walk) return;
+    try {
+      const o = { ...this.options },
+        r = walk.frame.rect;
+      const result = await renderExport(r, o, this.index.query(r), this.repo);
+      download(
+        result,
+        "Story-frame-" + (walk.index + 1) + "." + o.format.toLowerCase(),
+      );
+      this.message("Story frame exported.");
+    } catch (e) {
+      this.message((e as Error).message);
     }
   }
   async exportImage(mode: "copy" | "download" | "raw", story = false) {

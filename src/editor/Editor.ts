@@ -212,7 +212,7 @@ export class Editor extends View {
     top.addEventListener(
       "dblclick",
       (ev) => {
-        if (this.state.tool !== "select") return;
+        if (this.walking || this.state.tool !== "select") return;
         const p = world(this.cam, this.xy(ev)),
           s = this.index.pick(p, 4 / this.cam.zoom);
         if (s?.portal) {
@@ -228,7 +228,7 @@ export class Editor extends View {
       "wheel",
       (ev) => {
         ev.preventDefault();
-        if (this.state.edit && !this.dismissEmptyArea()) return;
+        if (this.walking || (this.state.edit && !this.dismissEmptyArea())) return;
         const d = ev.deltaMode === 1 ? 16 : 1;
         if (
           ev.ctrlKey ||
@@ -293,7 +293,7 @@ export class Editor extends View {
     window.addEventListener(
       "paste",
       (ev) => {
-        if (!ev.clipboardData) return;
+        if (!ev.clipboardData || this.walking) return;
         const c = ev.clipboardData,
           files = Array.from(c.files),
           txt = c.getData("text/plain"),
@@ -361,6 +361,7 @@ export class Editor extends View {
       "drop",
       (ev) => {
         ev.preventDefault();
+        if (this.walking) return;
         const trailId = ev.dataTransfer?.getData(
           "application/x-secondbrain-trail",
         );
@@ -450,6 +451,57 @@ export class Editor extends View {
     )
       return;
     const k = ev.key.toLowerCase();
+    if (this.walking) {
+      if (this.typing(ev)) return;
+      // Bare Enter is assignable, but focused controls must retain their own
+      // keyboard activation regardless of which canvas command owns the key.
+      if (
+        k === "enter" &&
+        !ev.ctrlKey && !ev.metaKey && !ev.altKey && !ev.shiftKey &&
+        ev.target instanceof Element &&
+        ev.target.closest("button,a[href],summary,[role=button],[role=link],[role=menuitem],[role=option],[role=tab],[role=checkbox],[role=radio],[role=switch]")
+      )
+        return;
+      if (
+        ev.code === "Space" &&
+        ev.target instanceof HTMLButtonElement &&
+        ev.target.matches(":focus-visible")
+      )
+        return;
+      if (k === "escape") {
+        ev.preventDefault();
+        this.stopWalk();
+        return;
+      }
+      if (
+        !ev.ctrlKey &&
+        !ev.metaKey &&
+        !ev.altKey && !ev.shiftKey &&
+        (k === "arrowleft" || k === "arrowright")
+      ) {
+        ev.preventDefault();
+        this.stepWalk(k === "arrowleft" ? -1 : 1);
+        return;
+      }
+      const action = resolve(this.shortcuts, chord(ev, this.mac))?.[0];
+      if (
+        action === "previousStoryFrame" ||
+        action === "nextStoryFrame" ||
+        action === "stopStoryWalk" ||
+        action === "exportWalk"
+      ) {
+        ev.preventDefault();
+        if (
+          ev.repeat &&
+          (action === "exportWalk" || action === "stopStoryWalk")
+        )
+          return;
+        if (action === "stopStoryWalk") this.stopWalk();
+        else if (action === "exportWalk") void this.exportWalkFrame();
+        else this.stepWalk(action === "previousStoryFrame" ? -1 : 1);
+      }
+      return;
+    }
     if (k === "escape") {
       if (this.state.edit) return;
       this.cancel();
@@ -462,8 +514,12 @@ export class Editor extends View {
     // shortcut; direct OS insertion, ordinary paste, IME and unbound text
     // keys still reach the native pending destination. Once text exists,
     // the normal native editing isolation remains in force.
-    const matchesBlankCommand = this.emptyAreaInput(ev.target) &&
-      !!resolve(this.shortcuts, chord(ev, this.mac));
+    const blankMatch = this.emptyAreaInput(ev.target)
+      ? resolve(this.shortcuts, chord(ev, this.mac)) : undefined;
+    // Playback-only aliases are inert outside a walk, including while an
+    // invisible blank-area native destination is waiting for its first text.
+    const matchesBlankCommand = !!blankMatch &&
+      !["previousStoryFrame", "nextStoryFrame", "stopStoryWalk", "exportWalk"].includes(blankMatch[0]);
     const blankCommand = matchesBlankCommand && this.dismissEmptyArea(ev.target);
     if (blankCommand) this.top.focus({ preventScroll: true });
     if (!blankCommand && this.typing(ev)) return;
@@ -523,8 +579,9 @@ export class Editor extends View {
     if (!key) return;
     const match = resolve(this.shortcuts, key);
     if (!match) return;
+    if (["previousStoryFrame", "nextStoryFrame", "stopStoryWalk", "exportWalk"].includes(match[0])) return;
     const [id, label] = match;
-    if (["searchAll", "savedViews", "paperTrail", "paperPortal", "followPortal", "returnPortal"].includes(id)) {
+    if (["searchAll", "savedViews", "paperTrail", "paperPortal", "followPortal", "returnPortal", "storyboard", "startWalk"].includes(id)) {
       // Browser Find stays native while the document isn't ready, text is
       // being edited or another action is busy. Only handle workspace keys.
       if (!this.ready || this.state.edit || this.busy) return;
@@ -536,7 +593,8 @@ export class Editor extends View {
       )
         return;
     }
-    if (id === "paperPortal" && !this.portalNavigationReady) return;
+    if (["paperPortal", "storyboard", "startWalk"].includes(id) && !this.portalNavigationReady) return;
+    if (id === "startWalk" && !this.walkFrames.length) return;
     if (id === "followPortal" &&
         (!this.portalNavigationReady || target !== this.top || this.state.popup ||
          this.selected.length !== 1 || !this.selected[0].portal)) return;
@@ -630,6 +688,15 @@ export class Editor extends View {
       case "returnPortal":
         if (this.ready && this.canReturnPortal) void this.returnPortal();
         break;
+      case "startWalk":
+        if (this.ready && this.walkFrames.length) this.startWalk();
+        break;
+      case "previousStoryFrame":
+      case "nextStoryFrame":
+      case "stopStoryWalk":
+      case "exportWalk":
+        break; // Only resolved during an active read-only walk above.
+      case "storyboard":
       case "paperPortal":
       case "paperTrail":
         if (this.ready) {
@@ -708,7 +775,7 @@ export class Editor extends View {
       : [s.id];
   }
   down = (e: PointerEvent) => {
-    if (!this.ready || e.button > 1) return;
+    if (!this.ready || e.button > 1 || this.walking) return;
     if (this.state.popup || this.state.showStyles) {
       this.menu("");
       return;

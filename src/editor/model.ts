@@ -257,6 +257,15 @@ const pageSchema = z
     deleted: flag,
   })
   .strict();
+export const storyFrameSchema = z
+  .object({
+    id,
+    page: id,
+    label: z.string().trim().min(1).max(120),
+    rect: rect.strict(),
+  })
+  .strict();
+export type StoryFrame = z.infer<typeof storyFrameSchema>;
 export const boardSchema = z
   .object({
     version: v,
@@ -268,6 +277,13 @@ export const boardSchema = z
       .array(trailItemSchema)
       .max(500)
       .refine((items) => new Set(items.map((r) => r.id)).size === items.length)
+      .optional(),
+    storyFrames: z
+      .array(storyFrameSchema)
+      .max(100)
+      .refine(
+        (frames) => new Set(frames.map((f) => f.id)).size === frames.length,
+      )
       .optional(),
     pages: z.array(pageSchema).min(1).max(500),
   })

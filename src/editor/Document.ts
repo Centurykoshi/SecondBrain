@@ -13,6 +13,7 @@ import {
   type Camera,
   type Shape,
   type TrailItem,
+  type StoryFrame,
   type Settings,
   type Photo,
   type Style,
@@ -356,7 +357,7 @@ export class Document {
     pid = this.pid,
     merge = "",
     changed?: Shape[],
-    changes: Partial<Pick<Board, "paperTrail">> = {},
+    changes: Partial<Pick<Board, "paperTrail" | "storyFrames">> = {},
   ) {
     if (!merge || this.lastChange !== merge || Date.now() - this.lastTime > 500)
       this.past.push(this.snapshot());
@@ -375,7 +376,7 @@ export class Document {
     a: Shape[],
     ids?: string[],
     merge = "",
-    changes: Partial<Pick<Board, "paperTrail">> = {},
+    changes: Partial<Pick<Board, "paperTrail" | "storyFrames">> = {},
   ) {
     const shapes = bindings(a.map((s, i) => (s.z === i ? s : { ...s, z: i })));
     this.commit(
@@ -414,6 +415,11 @@ export class Document {
       this.commit(this.board.pages, Array.from(this.ids), this.pid, "", [], {
         paperTrail: items,
       });
+  }
+  commitStoryFrames(frames: StoryFrame[]) {
+    this.commit(this.board.pages, Array.from(this.ids), this.pid, "", [], {
+      storyFrames: frames,
+    });
   }
   replace(rows: Shape[], merge = "") {
     const m = new Map(rows.map((s) => [s.id, s]));

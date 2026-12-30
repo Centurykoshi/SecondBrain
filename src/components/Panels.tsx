@@ -54,6 +54,7 @@ import { ShortcutDialog } from "./ShortcutDialog";
 import { PaperTrail } from "./PaperTrail";
 import { PhotoFields, PhotographInspector } from "./PhotoInspector";
 import { PortalPanel } from "./PortalPanel";
+import { StoryboardPanel } from "./Storyboard";
 type Props = { e: Editor };
 // A selected linked paper uses contextual Enter to navigate unless the user
 // explicitly assigned or cleared that action. The real Edit button remains.
@@ -957,6 +958,16 @@ function Story({ e }: Props) {
       <button disabled={!e.story} onClick={() => e.centerStory()}>
         Center frame on content
       </button>
+      <button disabled={!e.story} onClick={() => e.addStoryFrame()}>
+        Add to storyboard
+      </button>
+      <button
+        title={e.hint("storyboard", "Storyboard Walk")}
+        onClick={() => e.menu("storyboard")}
+      >
+        Storyboard Walk
+        {e.storyFrames.length ? " · " + e.storyFrames.length : ""}
+      </button>
       <Choice
         label="File"
         options={["PNG", "JPEG", "WebP"]}
@@ -1101,6 +1112,14 @@ function Actions({ e }: Props) {
           Link a paper
         </button>
       </div>
+      {e.storyFrames.length > 0 && (
+        <button
+          title={e.hint("storyboard", "Storyboard Walk")}
+          onClick={() => e.menu("storyboard")}
+        >
+          Storyboard Walk
+        </button>
+      )}
       {selected.length === 1 && selected[0].portal && (
         <button
           title={e.hint("followPortal", "Open linked paper")}
@@ -1192,7 +1211,7 @@ export function Panels({ e }: Props) {
     <>
       {k === "paperTrail" ? (
         <PaperTrail e={e} key={e.board.id} />
-      ) : tool === "story" ? (
+      ) : k === "storyboard" ? null : tool === "story" ? (
         <motion.div
           className={s.popover + " " + s.story}
           initial={{ opacity: 0 }}
@@ -1224,6 +1243,7 @@ export function Panels({ e }: Props) {
             transition={anim}
           >
             {k === "pages" && <Pages e={e} />}
+            {k === "storyboard" && <StoryboardPanel e={e} />}
             {k === "paperPortal" && (
               <PortalPanel e={e} key={e.board.id + e.pid} />
             )}

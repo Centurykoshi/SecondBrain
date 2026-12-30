@@ -29,6 +29,7 @@ import { Editor } from "../editor/Editor";
 import { hasStyleContext, Panels, TextEdit } from "./Panels";
 import { SavedViewsPanel } from "./SavedViewsPanel";
 import { SearchPanel } from "./SearchPanel";
+import { StoryboardTransport } from "./Storyboard";
 import s from "./Board.module.css";
 
 const tools = [
@@ -84,9 +85,10 @@ export default function Workspace({
     if (initialGoogleError && accountsEnabled && !e.cloud) e.menu("account");
   }, [e, u.version, accountsEnabled, initialGoogleError]);
   const { tool, popup, zoom, notice, status, dark, sidebar, showStyles } = u;
+  const walking = !!e.walking;
   useLayoutEffect(() => {
     e.resizeView();
-  }, [e, sidebar]);
+  }, [e, sidebar, walking]);
 
   return (
     <MotionConfig reducedMotion={e.reduce ? "always" : "user"}>
@@ -107,9 +109,9 @@ export default function Workspace({
             e.menu("");
         }}
       >
-        {sidebar && <WorkspaceSidebar e={e} />}
+        {sidebar && !walking && <WorkspaceSidebar e={e} />}
         <section
-          className={s.surface + " " + (sidebar ? s.shifted : "")}
+          className={s.surface + " " + (sidebar && !walking ? s.shifted : "")}
           aria-label="Drawing workspace"
         >
           <canvas ref={canvas} aria-label="Board content" className={s.stage} />
@@ -130,147 +132,156 @@ export default function Workspace({
             }}
           />
           {u.edit && <TextEdit e={e} key={u.edit.id} shape={u.edit} />}
-          <div className={s.top}>
-            <button
-              aria-label="Toggle sidebar"
-              aria-expanded={sidebar}
-              title={e.hint("sidebar", "Toggle sidebar")}
-              onClick={() => e.toggleSidebar()}
-            >
-              <PanelLeft />
-            </button>
-            {e.canReturnPortal && (
-              <button
-                aria-label="Back to previous paper view"
-                title={e.hint("returnPortal", "Back to previous paper view")}
-                onClick={() => void e.returnPortal()}
-              >
-                <CornerUpLeft />
-              </button>
-            )}
-            <BoardName e={e} />
-            <span className={s.separator}>/</span>
-            <button
-              className={s.page}
-              title={e.hint("pages", "Pages")}
-              aria-label="Pages"
-              aria-pressed={popup === "pages"}
-              onClick={() => e.menu("pages")}
-            >
-              <span>{e.page.name}</span>
-            </button>
-            <button
-              aria-label="Actions"
-              title="Object actions"
-              aria-pressed={popup === "actions"}
-              onClick={() => e.menu("actions")}
-            >
-              <LayoutGrid />
-            </button>
-            <button
-              aria-label="Menu"
-              title="Open workspace"
-              aria-expanded={sidebar}
-              onClick={() => e.toggleSidebar()}
-            >
-              <EllipsisVertical />
-            </button>
-            {(e.past.length > 0 || e.future.length > 0 || e.busy > 0) && (
-              <div className={s.history}>
+          {walking ? (
+            <StoryboardTransport e={e} />
+          ) : (
+            <>
+              <div className={s.top}>
                 <button
-                  aria-label="Undo"
-                  title={e.hint("undo", "Undo")}
-                  disabled={!e.past.length && !e.busy}
-                  onClick={() => e.undo()}
+                  aria-label="Toggle sidebar"
+                  aria-expanded={sidebar}
+                  title={e.hint("sidebar", "Toggle sidebar")}
+                  onClick={() => e.toggleSidebar()}
                 >
-                  <Undo2 />
+                  <PanelLeft />
+                </button>
+                {e.canReturnPortal && (
+                  <button
+                    aria-label="Back to previous paper view"
+                    title={e.hint(
+                      "returnPortal",
+                      "Back to previous paper view",
+                    )}
+                    onClick={() => void e.returnPortal()}
+                  >
+                    <CornerUpLeft />
+                  </button>
+                )}
+                <BoardName e={e} />
+                <span className={s.separator}>/</span>
+                <button
+                  className={s.page}
+                  title={e.hint("pages", "Pages")}
+                  aria-label="Pages"
+                  aria-pressed={popup === "pages"}
+                  onClick={() => e.menu("pages")}
+                >
+                  <span>{e.page.name}</span>
                 </button>
                 <button
-                  aria-label="Redo"
-                  title={e.hint("redo", "Redo")}
-                  disabled={!e.future.length}
-                  onClick={() => e.undo(true)}
+                  aria-label="Actions"
+                  title="Object actions"
+                  aria-pressed={popup === "actions"}
+                  onClick={() => e.menu("actions")}
                 >
-                  <Redo2 />
+                  <LayoutGrid />
+                </button>
+                <button
+                  aria-label="Menu"
+                  title="Open workspace"
+                  aria-expanded={sidebar}
+                  onClick={() => e.toggleSidebar()}
+                >
+                  <EllipsisVertical />
+                </button>
+                {(e.past.length > 0 || e.future.length > 0 || e.busy > 0) && (
+                  <div className={s.history}>
+                    <button
+                      aria-label="Undo"
+                      title={e.hint("undo", "Undo")}
+                      disabled={!e.past.length && !e.busy}
+                      onClick={() => e.undo()}
+                    >
+                      <Undo2 />
+                    </button>
+                    <button
+                      aria-label="Redo"
+                      title={e.hint("redo", "Redo")}
+                      disabled={!e.future.length}
+                      onClick={() => e.undo(true)}
+                    >
+                      <Redo2 />
+                    </button>
+                  </div>
+                )}
+              </div>
+              <button
+                className={s.share + " " + s.blue}
+                title="Share from this device"
+                onClick={() => e.menu("share")}
+              >
+                Share
+              </button>
+              <button
+                className={
+                  s.toggle +
+                  (!hasStyleContext(e) && tool !== "story"
+                    ? " " + s.idleToggle
+                    : "")
+                }
+                aria-label="Styles"
+                title={e.hint("styles", "Styles")}
+                aria-pressed={showStyles}
+                onClick={() =>
+                  e.ui.setState({ showStyles: !showStyles, popup: "" })
+                }
+              >
+                <Palette />
+              </button>
+              <div className={s.zoom}>
+                <button
+                  aria-label="Zoom options"
+                  aria-pressed={popup === "zoom"}
+                  title="Zoom options"
+                  onClick={() => e.menu("zoom")}
+                >
+                  {+(zoom * 100).toFixed(1)}%<ChevronRight />
                 </button>
               </div>
-            )}
-          </div>
-          <button
-            className={s.share + " " + s.blue}
-            title="Share from this device"
-            onClick={() => e.menu("share")}
-          >
-            Share
-          </button>
-          <button
-            className={
-              s.toggle +
-              (!hasStyleContext(e) && tool !== "story"
-                ? " " + s.idleToggle
-                : "")
-            }
-            aria-label="Styles"
-            title={e.hint("styles", "Styles")}
-            aria-pressed={showStyles}
-            onClick={() =>
-              e.ui.setState({ showStyles: !showStyles, popup: "" })
-            }
-          >
-            <Palette />
-          </button>
-          <div className={s.zoom}>
-            <button
-              aria-label="Zoom options"
-              aria-pressed={popup === "zoom"}
-              title="Zoom options"
-              onClick={() => e.menu("zoom")}
-            >
-              {+(zoom * 100).toFixed(1)}%<ChevronRight />
-            </button>
-          </div>
-          <nav className={s.tools} aria-label="Tools">
-            {tools.map(([id, Icon]) => (
+              <nav className={s.tools} aria-label="Tools">
+                {tools.map(([id, Icon]) => (
+                  <button
+                    key={id}
+                    aria-label={id}
+                    aria-pressed={
+                      tool === id ||
+                      (id === "more" &&
+                        (popup === "more" || !tools.some((t) => t[0] === tool)))
+                    }
+                    title={e.hint(id, id === "select" ? "Select · drag an empty area to write" : id[0].toUpperCase() + id.slice(1))}
+                    onClick={() =>
+                      id === "more"
+                        ? e.menu("more")
+                        : id === "image"
+                          ? e.pick()
+                          : e.tool(id)
+                    }
+                  >
+                    <Icon />
+                  </button>
+                ))}
+              </nav>
               <button
-                key={id}
-                aria-label={id}
-                aria-pressed={
-                  tool === id ||
-                  (id === "more" &&
-                    (popup === "more" || !tools.some((t) => t[0] === tool)))
-                }
-                title={e.hint(id, id === "select" ? "Select · drag an empty area to write" : id[0].toUpperCase() + id.slice(1))}
-                onClick={() =>
-                  id === "more"
-                    ? e.menu("more")
-                    : id === "image"
-                      ? e.pick()
-                      : e.tool(id)
-                }
+                aria-label="Help"
+                title={e.hint("help", "Keyboard shortcuts")}
+                className={s.help}
+                onClick={() => e.menu("help")}
               >
-                <Icon />
+                ?
               </button>
-            ))}
-          </nav>
-          <button
-            aria-label="Help"
-            title={e.hint("help", "Keyboard shortcuts")}
-            className={s.help}
-            onClick={() => e.menu("help")}
-          >
-            ?
-          </button>
-          <Panels e={e} />
-          {popup === "account" && (
-            <AccountPanel
-              e={e}
-              googleEnabled={googleEnabled}
-              googleError={googleError}
-              onGoogleErrorDismiss={() => setGoogleError(false)}
-            />
+              <Panels e={e} />
+              {popup === "account" && (
+                <AccountPanel
+                  e={e}
+                  googleEnabled={googleEnabled}
+                  googleError={googleError}
+                  onGoogleErrorDismiss={() => setGoogleError(false)}
+                />
+              )}
+              {popup === "savedViews" && e.ready && <SavedViewsPanel e={e} />}
+              {popup === "searchAll" && e.ready && <SearchPanel e={e} />}
+            </>
           )}
-          {popup === "savedViews" && e.ready && <SavedViewsPanel e={e} />}
-          {popup === "searchAll" && e.ready && <SearchPanel e={e} />}
           {account && !e.ready && (
             <div className={s.loading}>Opening your workspace…</div>
           )}
