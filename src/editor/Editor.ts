@@ -295,6 +295,7 @@ export class Editor extends View {
           const target = ev.target;
           if (!this.state.editArea || !this.state.edit ||
               !(target instanceof HTMLTextAreaElement) ||
+              target.dataset.areaInput !== "true" ||
               (!files.length && !localShapes)) return;
           ev.preventDefault();
           this.finishText(this.state.edit, target.value, !target.value.trim());

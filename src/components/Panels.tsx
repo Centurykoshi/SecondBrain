@@ -460,6 +460,7 @@ export function TextEdit({ e, shape }: { e: Editor; shape: Shape }) {
       ref={ref}
       className={s.editor + (area ? " " + s.areaEditor : "")}
       aria-label={area ? "Type in selected area" : "Edit text"}
+      data-area-input={area ? "true" : undefined}
       maxLength={200000}
       defaultValue={shape.text}
       onBlur={(ev) => {

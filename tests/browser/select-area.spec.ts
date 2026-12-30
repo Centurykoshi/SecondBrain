@@ -132,6 +132,10 @@ test("nonempty, partial and additive marquee, moves and nontext tools stay canva
   await expect(input).toHaveCount(0);
   await p.waitForFunction(()=>window.paperboard.shapes.some(s=>s.kind==="image"));
   expect(await p.evaluate(()=>window.paperboard.shapes.filter(s=>s.kind==="text").map(s=>s.text))).toEqual(["Preserve this text"]);
+  await p.keyboard.press("Control+z");
+  expect(await p.evaluate(()=>window.paperboard.shapes.map(s=>s.kind))).toEqual(["rectangle","rectangle","text"]);
+  await p.keyboard.press("Control+z");
+  expect(await p.evaluate(()=>window.paperboard.shapes.map(s=>s.kind))).toEqual(["rectangle","rectangle"]);
   await p.mouse.click(200,100);
   await p.keyboard.press("h"); await drag(p,[300,500],[360,550]);
   await expect(input).toHaveCount(0);
