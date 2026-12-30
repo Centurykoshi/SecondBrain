@@ -12,8 +12,11 @@ export interface AssetStore {
   get(id: string): Promise<Asset | undefined>;
   remove(id: string): Promise<void>;
 }
-export async function openLocal(warn: (s: string) => void) {
-  return openDB("paperboard", 2, {
+export async function openLocal(
+  warn: (s: string) => void,
+  name = "paperboard",
+) {
+  return openDB(name, 2, {
     upgrade(db, old) {
       if (old < 1)
         for (const name of ["boards", "assets", "prefs"])
@@ -32,6 +35,8 @@ export async function openLocal(warn: (s: string) => void) {
   });
 }
 type Meta = {
+  cloud?: number;
+  pending?: boolean;
   updated?: number;
   board: Board;
   revision: number;
@@ -43,8 +48,14 @@ export class Local implements BoardRepository, AssetStore {
   temporary = new Map<string, Asset>();
   revisions = new Map<string, number>();
   last = new Map<string, Map<string, Shape>>();
-  constructor(warn: (s: string) => void) {
-    this.db = openLocal(warn);
+  constructor(
+    warn: (s: string) => void,
+    readonly owner?: string,
+  ) {
+    this.db = openLocal(
+      warn,
+      owner ? "paperboard-account-" + owner : "paperboard",
+    );
   }
   async getBoard(id: string) {
     const tx = (await this.db).transaction(["boards", "shapes"]);
@@ -74,7 +85,7 @@ export class Local implements BoardRepository, AssetStore {
     );
     return board;
   }
-  async saveBoard(b: Board, session?: Session) {
+  async saveBoard(b: Board, session?: Session, received?: number) {
     const tx = (await this.db).transaction(
       ["boards", "shapes", "prefs"],
       "readwrite",
@@ -105,6 +116,12 @@ export class Local implements BoardRepository, AssetStore {
         {
           board: { ...b, pages: b.pages.map((p) => ({ ...p, shapes: [] })) },
           revision,
+          ...(this.owner
+            ? {
+                cloud: received ?? old?.cloud ?? 0,
+                pending: received === undefined,
+              }
+            : {}),
           updated: Date.now(),
           lists,
         },
@@ -120,6 +137,19 @@ export class Local implements BoardRepository, AssetStore {
     this.revisions.set(b.id, revision);
     this.last.set(b.id, next);
   }
+  async journal(): Promise<Meta[]> {
+    return (await this.db).getAll("boards");
+  }
+  async acknowledge(id: string, revision: number, cloud: number) {
+    const tx = (await this.db).transaction("boards", "readwrite");
+    const meta: Meta = await tx.store.get(id);
+    if (meta && (meta.cloud ?? 0) <= cloud)
+      await tx.store.put(
+        { ...meta, cloud, pending: meta.revision !== revision },
+        id,
+      );
+    await tx.done;
+  }
   async session(id: string): Promise<Session | undefined> {
     return (await this.db).get("prefs", id);
   }
@@ -132,17 +162,15 @@ export class Local implements BoardRepository, AssetStore {
     await Promise.all([tx.store.put(s, id), tx.store.put(id, "last"), tx.done]);
   }
   async listBoards() {
-    return (await this.db)
-      .getAll("boards")
-      .then((a: Meta[]) =>
-        a
-          .map((m) => ({
-            id: m.board.id,
-            name: m.board.name,
-            updated: m.updated || 0,
-          }))
-          .sort((a, b) => b.updated - a.updated),
-      );
+    return (await this.db).getAll("boards").then((a: Meta[]) =>
+      a
+        .map((m) => ({
+          id: m.board.id,
+          name: m.board.name,
+          updated: m.updated || 0,
+        }))
+        .sort((a, b) => b.updated - a.updated),
+    );
   }
   async deleteBoard(id: string) {
     const db = await this.db;

@@ -1,3 +1,4 @@
+import { AccountButton } from "./AccountPanel";
 import { useEffect, useState } from "react";
 import { motion } from "motion/react";
 import {
@@ -77,6 +78,7 @@ export function WorkspaceSidebar({ e }: Props) {
     [collapsed, fold] = useState(false);
   const [busy, markBusy] = useState(false);
   const [opened] = useState(() => Date.now());
+  const sync = e.state.sync;
   const id = e.board.id,
     name = e.board.name;
   useEffect(() => {
@@ -93,7 +95,7 @@ export function WorkspaceSidebar({ e }: Props) {
     return () => {
       live = false;
     };
-  }, [e, id, name]);
+  }, [e, id, name, sync]);
   const items = [
     { id, name, updated: opened },
     ...rows.filter((r) => r.id !== id),
@@ -329,10 +331,14 @@ export function WorkspaceSidebar({ e }: Props) {
             <Keyboard />
             Keyboard shortcuts
           </button>
-          <div className={s.localLine}>
-            <HardDrive />
-            {e.failed ? "Unsaved changes" : "On this device"}
-          </div>
+          {e.accountsEnabled ? (
+            <AccountButton e={e} />
+          ) : (
+            <div className={s.localLine}>
+              <HardDrive />
+              {e.failed ? "Unsaved changes" : "On this device"}
+            </div>
+          )}
         </footer>
       </motion.aside>
     </>

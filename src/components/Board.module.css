@@ -1078,3 +1078,92 @@
     text-align: left;
   }
 }
+.board .sidebar footer .accountButton {
+  height: 52px;
+  margin-top: 4px;
+}
+.accountButton span,
+.accountButton small {
+  display: block;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+.accountButton small {
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+.accountPanel {
+  width: min(362px, calc(100vw - 24px));
+  max-height: calc(100dvh - 30px);
+  overflow: auto;
+  background: var(--chrome);
+  color: var(--ink);
+  border: 1px solid var(--panel-line);
+  border-radius: 16px;
+  padding: 18px 22px;
+  box-shadow: 0 16px 65px #0c141f26;
+  touch-action: pan-y;
+  overflow-wrap: anywhere;
+}
+.accountPanel::backdrop {
+  background: #11182740;
+}
+.accountPanel header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 17px;
+}
+.accountPanel header button {
+  margin-left: auto;
+  margin-right: -8px;
+}
+.accountPanel p {
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.55;
+  margin: 10px 0 18px;
+}
+.accountPanel p[role="alert"] {
+  color: #d64437;
+}
+.accountPanel form,
+.accountPanel form label:not(.copyOption) {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 7px;
+  padding: 0;
+}
+.accountPanel form {
+  gap: 14px;
+}
+.board .accountPanel input:is([type="email"], [type="password"]) {
+  padding: 10px 12px;
+  border-radius: 8px;
+  font-size: 16px;
+  user-select: text;
+}
+.accountPanel label.copyOption {
+  justify-content: start;
+  padding: 0;
+}
+.board .accountPanel > button,
+.accountPanel form button {
+  width: 100%;
+  margin-top: 6px;
+  height: 40px;
+  font-weight: 500;
+}
+.loading {
+  position: absolute;
+  inset: 0;
+  background: var(--workspace);
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  z-index: 10;
+}

@@ -31,6 +31,7 @@ type UI = {
   dark: boolean;
   showStyles: boolean;
   notice: string;
+  sync: string;
   status: string;
 };
 export function bindings(shapes: Shape[]) {
@@ -76,6 +77,7 @@ export class Document {
     dark: false,
     showStyles: false,
     notice: "",
+    sync: "Connecting…",
     status: "",
   }));
   board = newBoard();
@@ -253,7 +255,7 @@ export class Document {
     this.busy = 0;
     this.rebuild();
     this.tool("select");
-    this.schedule(!board || !saved);
+    this.schedule(!board || (!saved && !this.repo.revisions.has(board.id)));
   }
   rebuild() {
     this.byId = new Map(this.shapes.map((s) => [s.id, s]));

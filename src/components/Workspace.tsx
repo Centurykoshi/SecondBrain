@@ -1,4 +1,6 @@
 "use client";
+import type { Account } from "../storage/cloud";
+import { AccountPanel } from "./AccountPanel";
 import { useLayoutEffect, useState, useRef } from "react";
 import { useStore } from "zustand";
 import {
@@ -38,8 +40,14 @@ const tools = [
   ["highlighter", Highlighter],
   ["more", ChevronUp],
 ] as const;
-export default function Workspace() {
-  const [e] = useState(() => new Editor());
+export default function Workspace({
+  account,
+  accountsEnabled = false,
+}: {
+  account?: Account;
+  accountsEnabled?: boolean;
+}) {
+  const [e] = useState(() => new Editor(account, accountsEnabled));
   const u = useStore(e.ui);
   const canvas = useRef<HTMLCanvasElement>(null),
     overlay = useRef<HTMLCanvasElement>(null);
@@ -214,6 +222,10 @@ export default function Workspace() {
             ?
           </button>
           <Panels e={e} />
+          {popup === "account" && <AccountPanel e={e} />}
+          {account && !e.ready && (
+            <div className={s.loading}>Opening your workspace…</div>
+          )}
           <input
             hidden
             ref={photos}

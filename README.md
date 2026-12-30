@@ -1,6 +1,6 @@
 # Second Brain
 
-Second Brain is a laptop whiteboard for collecting references, marking up photos and exporting a composition. Board content stays in this browser. There is no account, remote media service, tldraw dependency or application backend.
+Second Brain is a laptop whiteboard for collecting references, marking up photos and exporting a composition. Guest boards stay in this browser. Optional Better Auth accounts sync boards and images via Neon. The standalone HTML supports guest mode only.
 
 ## Workspace
 
@@ -80,3 +80,9 @@ The benchmark script uses a POSIX shell. On Windows PowerShell set `$env:BENCH='
 The layout reference is the light editor from the [May 2024 tldraw release](https://tldraw.dev/blog/release-notes-20240502). The screenshot's illustration is not part of the app. The live editor was checked for interaction context. Second Brain uses its own Canvas 2D implementation with Lucide icons.
 
 The test photograph is the scikit-learn flower.jpg example, credited in its distributed metadata to danielbuechele, [Flickr source](https://www.flickr.com/photos/vultilion/6056698931/sizes/z/in/photostream/), [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/). Cropped and annotated versions appear in the screenshots and sample export. The test fixture is separate from the blank app. See tests/fixtures/ATTRIBUTION.txt.
+
+## Optional sync
+
+Apply db/schema.sql once to an empty PostgreSQL database. Set server-only DATABASE_URL, BETTER_AUTH_SECRET and BETTER_AUTH_URL (exact origin without trailing slash). Use a restricted role with read/write access on these tables. Without these settings the app runs locally in guest mode.
+
+For private Cloudflare R2 media, set R2_ACCOUNT_ID, R2_BUCKET, R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY together and redeploy. Use bucket-scoped object read/write credentials. Existing Neon media stays readable. Without R2, uploaded media is limited to 100 MiB per account in Neon. Compressed board metadata has a 4 MB sync limit. Sync is revision-based, not live collaboration. Open the account panel to refresh.

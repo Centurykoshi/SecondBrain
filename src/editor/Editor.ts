@@ -1,3 +1,4 @@
+import { Cloud, type Account } from "../storage/cloud";
 import {
   chord,
   keyLabel,
@@ -63,6 +64,14 @@ const sample = (p: Pt, e: PointerEvent): Sample => [
 ];
 const angle = (p: Pt, c: Pt) => Math.atan2(p.y - c.y, p.x - c.x);
 export class Editor extends View {
+  cloud?: Cloud;
+  constructor(
+    readonly account?: Account,
+    readonly accountsEnabled = false,
+  ) {
+    super();
+  }
+
   shortcuts: Bindings = {};
   mac = false;
   panKey = "";
@@ -116,7 +125,25 @@ export class Editor extends View {
       this.systemReduced = reduced.matches;
       this.refresh();
     };
-    this.repo = new Local(this.warn);
+    const cloud = (this.cloud = this.account
+      ? new Cloud(this.account, this.warn, (sync) => this.ui.setState({ sync }))
+      : undefined);
+    this.repo = cloud ?? new Local(this.warn);
+    if (cloud) {
+      const sync = () => {
+        if (this.ready) void cloud.sync();
+      };
+      window.addEventListener("online", sync, opt);
+      window.addEventListener("focus", sync, opt);
+    }
+    window.addEventListener(
+      "storage",
+      (ev) => {
+        if (ev.key === "sb-session-change")
+          void this.flush().finally(() => location.reload());
+      },
+      opt,
+    );
     this.cache = new Cache(
       this.repo,
       () => this.invalidate(),
@@ -131,12 +158,29 @@ export class Editor extends View {
     const repo = this.repo;
     void (async () => {
       try {
-        const key = await repo.latest(),
-          b = key ? await repo.getBoard(key) : undefined;
-        if (gen === this.generation) await this.open(b);
+        const key = cloud ? undefined : await repo.latest();
+        const b = cloud
+          ? await cloud.start()
+          : key
+            ? await repo.getBoard(key)
+            : undefined;
+        if (gen === this.generation) {
+          await this.open(b);
+          if (cloud) {
+            await this.flush();
+            void cloud.sync();
+          }
+        }
       } catch {
         if (gen === this.generation) {
           this.ready = true;
+          if (cloud) {
+            this.message(
+              "Could not open your cloud board. Reload to retry or create a new board. Your guest boards are unchanged.",
+              true,
+            );
+            return;
+          }
           this.repo.volatile = true;
           this.warn(
             "Browser storage unavailable. Changes may be lost. Export before leaving.",
@@ -303,6 +347,7 @@ export class Editor extends View {
       Object.assign(window, { paperboard: this });
     return () => {
       this.generation++;
+      cloud?.stop();
       controller.abort();
       this.cache.close();
       cancelAnimationFrame(this.frame);
@@ -323,14 +368,18 @@ export class Editor extends View {
     this.replace(rows, Object.keys(p)[0] + [...this.ids].join());
   }
   typing(ev: Event) {
-    if (this.state.popup === "help") return true;
+    if (["account", "help"].includes(this.state.popup)) return true;
     return (
       ev.target instanceof Element &&
       !!ev.target.closest("input,select,textarea,[contenteditable=true]")
     );
   }
   key = (ev: KeyboardEvent) => {
-    if (ev.defaultPrevented || ev.isComposing || this.state.popup === "help")
+    if (
+      ev.defaultPrevented ||
+      ev.isComposing ||
+      ["account", "help"].includes(this.state.popup)
+    )
       return;
     const k = ev.key.toLowerCase();
     if (k === "escape") {

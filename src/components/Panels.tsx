@@ -640,7 +640,9 @@ function SettingsPanel({ e }: Props) {
         Images
       </button>
       <p>
-        Saved in this browser only. Clearing site data can remove your boards.
+        {e.cloud
+          ? "Boards sync to your account. Settings stay in this browser."
+          : "Guest boards stay on this device. Clearing site data removes them."}
         Keep an editable backup.
       </p>
     </>
@@ -908,7 +910,7 @@ export function Panels({ e }: Props) {
         <Styles e={e} />
       )}
       {k === "help" && <ShortcutDialog e={e} />}
-      {k && k !== "help" && !showStyles && (
+      {k && k !== "account" && k !== "help" && !showStyles && (
         <motion.section
           data-popup=""
           className={
@@ -1007,8 +1009,9 @@ export function Panels({ e }: Props) {
             <>
               <h3>Share from this device</h3>
               <p>
-                Stored locally in this browser. Clearing site data removes local
-                boards.
+                {e.cloud
+                  ? "Signed in · " + e.state.sync
+                  : "Guest boards are stored only in this browser."}
               </p>
               <button onClick={() => e.exportImage("copy")}>
                 <Copy />
