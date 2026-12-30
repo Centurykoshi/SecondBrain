@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useState, useRef } from "react";
 import { createPortal } from "react-dom";
 import { motion } from "motion/react";
 import {
-  Brain,
+  NotebookPen,
   Folder,
   Plus,
   Ellipsis,
@@ -766,7 +766,7 @@ export function WorkspaceSidebar({ e }: Props) {
         }}
       >
         <div className={s.brandLine}>
-          <Brain className={s.logo} aria-hidden="true" />
+          <NotebookPen className={s.logo} aria-hidden="true" />
           <strong>Second Brain</strong>
           <button
             onClick={() => make()}
