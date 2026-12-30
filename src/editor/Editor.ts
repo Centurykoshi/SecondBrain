@@ -101,8 +101,8 @@ export class Editor extends View {
       (m) => this.message(m),
     );
     this.invalidate = this.request;
-    this.resizeView();
     env();
+    this.resizeView();
 
     dark.addEventListener("change", env, opt);
     reduced.addEventListener("change", env, opt);

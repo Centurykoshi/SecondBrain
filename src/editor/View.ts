@@ -96,14 +96,24 @@ export class View extends Document {
   });
   resizeView() {
     this.left = this.top.getBoundingClientRect().left;
-    this.w = this.top.clientWidth;
-    this.h = innerHeight;
-    this.dpr = devicePixelRatio;
+    const w = this.top.clientWidth,
+      h = this.top.clientHeight,
+      dpr = devicePixelRatio;
+    if (this.w === w && this.h === h && this.dpr === dpr) return;
+    this.w = w;
+    this.h = h;
+    this.dpr = dpr;
+    // A canvas dimension assignment erases its bitmap, even for the same value.
+    const width = Math.round(w * dpr),
+      height = Math.round(h * dpr);
     for (const c of [this.canvas, this.top]) {
-      c.width = this.w * this.dpr;
-      c.height = this.h * this.dpr;
+      if (c.width !== width) c.width = width;
+      if (c.height !== height) c.height = height;
     }
-    this.invalidate();
+    // Finish both layers in the same layout pass, before the browser paints.
+    if (this.frame) cancelAnimationFrame(this.frame);
+    this.full = true;
+    this.draw();
   }
   camera(c: Camera) {
     this.cameras[this.pid] = c;

@@ -18,7 +18,7 @@
   --muted: #62666c;
   --shadow: 0 2px 4px #0002, 0 1px 2px #0002, 0 0 0 1px #0001;
   color: var(--ink);
-  background: #f8f9fb;
+  background: var(--workspace, #f8f9fb);
   color-scheme: light;
 }
 .dark {

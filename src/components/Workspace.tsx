@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState, useRef } from "react";
+import { useLayoutEffect, useState, useRef } from "react";
 import { useStore } from "zustand";
 import {
   PanelLeft,
@@ -45,25 +45,25 @@ export default function Workspace() {
     overlay = useRef<HTMLCanvasElement>(null);
   const photos = useRef<HTMLInputElement>(null),
     backup = useRef<HTMLInputElement>(null);
-  useEffect(
+  useLayoutEffect(
     () =>
       e.mount(
         canvas.current!,
         overlay.current!,
-
         () => photos.current?.click(),
         () => backup.current?.click(),
       ),
     [e],
   );
   const { tool, popup, zoom, notice, status, dark, sidebar, showStyles } = u;
-  useEffect(() => {
+  useLayoutEffect(() => {
     e.resizeView();
   }, [e, sidebar]);
 
   return (
     <MotionConfig reducedMotion={e.reduce ? "always" : "user"}>
       <main
+        style={{ "--workspace": e.bg } as React.CSSProperties}
         className={s.board + " " + (dark ? s.dark : "")}
         onPointerDown={(ev) => {
           if (
@@ -76,7 +76,6 @@ export default function Workspace() {
       >
         {sidebar && <WorkspaceSidebar e={e} />}
         <section
-          style={{ "--workspace": e.bg } as React.CSSProperties}
           className={s.surface + " " + (sidebar ? s.shifted : "")}
           aria-label="Drawing workspace"
         >
