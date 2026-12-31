@@ -215,12 +215,13 @@ export function WorkspaceSidebar({ e, deviceMode }: Props & {deviceMode?:boolean
     if (!panel || !entry || !list || !rail) return;
     const position = () => {
       const row = entry.getBoundingClientRect();
-      const visible = list.getBoundingClientRect();
+      const visible = rail.getBoundingClientRect();
       if (row.bottom <= visible.top || row.top >= visible.bottom) {
+        setPalette("");
         show("");
         return;
       }
-      const bounds = rail.getBoundingClientRect();
+      const bounds = visible;
       const below = Math.max(0, bounds.bottom - row.bottom - 8);
       const above = Math.max(0, row.top - bounds.top - 8);
       panel.style.left = "10px";

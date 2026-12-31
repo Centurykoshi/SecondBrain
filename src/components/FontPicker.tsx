@@ -4,8 +4,8 @@ import { fonts, type Style } from "../editor/model";
 import s from "./FontPicker.module.css";
 
 type Face = Style["font"];
-// Show the true single-stroke handwriting; other typefaces keep their
-// existing previews, explicit document bold/italic styles remain untouched.
+// Keep the serialized font key compatible with saved boards and backups.
+const displayName = (face: Face) => face === "Koshi Ink" ? "Centuries Handwriting" : face;
 const previewStyle = (face: Face): CSSProperties => face === "Koshi Ink"
   ? { fontFamily: '"Koshi Ink", Arial, sans-serif', fontSynthesis: "none" }
   : { fontFamily: face };
@@ -26,7 +26,7 @@ export function FontPicker({
   function show() {
     const menu = list.current!,
       rect = trigger.current!.getBoundingClientRect();
-    const width = Math.min(innerWidth - 24, Math.max(254, rect.width));
+    const width = Math.min(innerWidth - 24, Math.max(282, rect.width));
     const below = innerHeight - rect.bottom - 14,
       above = rect.top - 14;
     const up = below < 325 && above > below;
@@ -63,7 +63,7 @@ export function FontPicker({
           }
         }}
       >
-        <span style={previewStyle(value)}>{value}</span>
+        <span style={previewStyle(value)}>{displayName(value)}</span>
         <ChevronsUpDown />
       </button>
       <div
@@ -107,7 +107,7 @@ export function FontPicker({
             type="button"
             role="option"
             key={face}
-            aria-label={face}
+            aria-label={displayName(face)}
             aria-selected={face === value}
             tabIndex={-1}
             onClick={() => {
@@ -117,7 +117,7 @@ export function FontPicker({
             }}
           >
             <span style={previewStyle(face)}>Aa</span>
-            {face}
+            {displayName(face)}
             {face === value && <Check />}
           </button>
         ))}

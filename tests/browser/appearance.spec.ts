@@ -15,7 +15,7 @@ test("writing font and paper pattern survive reopening and portable backup", asy
   };
   await settings();
   const font = btn("Default font");
-  await expect(font).toHaveText("Koshi Ink");
+  await expect(font).toHaveText("Centuries Handwriting");
   expect(
     await p.evaluate(
       async () => (await document.fonts.load('24px "Koshi Ink"')).length,
@@ -42,7 +42,7 @@ test("writing font and paper pattern survive reopening and portable backup", asy
   await settings();
   await btn("Squares").click();
   await font.click();
-  await p.getByRole("option", { name: "Koshi Ink" }).click();
+  await p.getByRole("option", { name: "Centuries Handwriting" }).click();
   await p.keyboard.press("Escape");
   await p.evaluate(() => window.paperboard.flush());
   await p.reload();
@@ -57,7 +57,7 @@ test("writing font and paper pattern survive reopening and portable backup", asy
   expect(restored.board.surface?.pattern).toBe("Squares");
 });
 
-test("Monoline renders actual new text and exports PNG, optional menu choice and fallback remain intact", async ({page:p}, info) => {
+test("Centuries Handwriting renders actual new text and exports PNG, optional menu choice and fallback remain intact", async ({page:p}, info) => {
   await p.goto("/?profile");
   await p.waitForFunction(() => window.paperboard?.ready);
   const fontMetrics = await p.evaluate(async () => {
@@ -96,8 +96,8 @@ test("Monoline renders actual new text and exports PNG, optional menu choice and
   await expect(useFont).not.toBeChecked();
   const picker = p.getByRole("button",{name:"Default font",exact:true});
   await picker.click();
-  await expect(p.getByRole("option",{name:"Koshi Ink",exact:true})).toBeVisible();
-  expect(await p.getByRole("option",{name:"Koshi Ink",exact:true}).locator("span").evaluate(el=>getComputedStyle(el).fontSynthesis)).toBe("none");
+  await expect(p.getByRole("option",{name:"Centuries Handwriting",exact:true})).toBeVisible();
+  expect(await p.getByRole("option",{name:"Centuries Handwriting",exact:true}).locator("span").evaluate(el=>getComputedStyle(el).fontSynthesis)).toBe("none");
   await p.keyboard.press("Escape");
   await useFont.check();
   expect(await p.getByRole("dialog",{name:"Settings"}).locator("header > div").evaluate(el=>getComputedStyle(el).fontSynthesis)).toBe("none");
@@ -112,4 +112,27 @@ test("Monoline renders actual new text and exports PNG, optional menu choice and
   expect(await p.evaluate(() => window.paperboard.prefs.fontInMenus)).toBe(false);
   expect(await p.evaluate(() => window.paperboard.shapes[0]?.font)).toBe("Koshi Ink");
   expect(await p.evaluate(() => window.paperboard.shapes[0]?.text)).toBe(text);
+});
+
+test("handwriting keeps navigation legible and uses one scroll area", async ({page:p}) => {
+  await p.setViewportSize({width:1100,height:490});
+  await p.goto("/?profile");
+  await p.waitForFunction(() => window.paperboard?.ready);
+  const button = (name:string) => p.getByRole("button",{name,exact:true});
+  await button("Menu").click();
+  await button("Settings").click();
+  await p.getByLabel("Use this font in menus too").check();
+  const nav=p.getByRole("navigation",{name:"Settings sections"});
+  const labels=await nav.getByRole("button").evaluateAll(nodes=>nodes.map(n=>getComputedStyle(n).fontSize));
+  expect(new Set(labels)).toEqual(new Set(["17px"]));
+  await nav.evaluate(n=>n.parentElement!.scrollTop=350);
+  await nav.getByRole("button",{name:"Canvas"}).click();
+  expect(await nav.evaluate(n=>n.parentElement!.scrollTop)).toBe(0);
+  await button("Close settings").click();
+  const zoom=await p.evaluate(()=>window.paperboard.cam.zoom);
+  if (!(await p.getByLabel("Workspace sidebar").count())) await button("Toggle sidebar").click();
+  const rail=p.getByLabel("Workspace sidebar");
+  await rail.getByRole("button",{name:"Manage"}).click();
+  expect(await rail.evaluate(n=>[...n.querySelectorAll("*")].filter(el=>el.scrollHeight>el.clientHeight && ["scroll","auto"].includes(getComputedStyle(el).overflowY)).length)).toBe(0);
+  expect(await p.evaluate(()=>window.paperboard.cam.zoom)).toBe(zoom);
 });

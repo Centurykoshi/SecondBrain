@@ -668,7 +668,10 @@ function SettingsPanel({ e }: Props) {
             <button
               key={title}
               aria-pressed={title === tab}
-              onClick={() => setTab(title)}
+              onClick={(event) => {
+                event.currentTarget.closest("nav")?.parentElement?.scrollTo(0, 0);
+                setTab(title);
+              }}
             >
               <Icon />
               {title}

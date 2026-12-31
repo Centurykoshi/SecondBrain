@@ -17,7 +17,7 @@
   padding: 0 10px;
   gap: 6px;
   justify-content: space-between;
-  width: 55%;
+  width: min(68%, 280px);
   height: 38px;
   background: var(--paper);
   border-radius: 9px;
@@ -31,7 +31,7 @@
   white-space: nowrap;
   text-overflow: ellipsis;
   overflow: hidden;
-  font-size: 16px;
+  font-size: 17px;
   font-weight: 400;
 }
 .field[data-compact="true"] .trigger span {
@@ -64,7 +64,7 @@
   width: 100%;
   height: 44px;
   justify-content: flex-start;
-  gap: 12px;
+  gap: 8px;
   border-radius: 9px;
   padding: 0 12px;
   font-weight: 450;
@@ -72,7 +72,7 @@
 .field .faces button span {
   display: inline-grid;
   place-items: center;
-  width: 40px;
+  width: 32px;
   font-size: 22px;
 }
 .field .faces button[aria-selected="true"] {
