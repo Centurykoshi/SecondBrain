@@ -58,7 +58,7 @@ function interimTail({ final, interim }: Segment) {
 // SMART finals replace the part authored through this connection, not the
 // existing document. Provisional text stays in the original editor or
 // canvas preview unless the user deliberately stops with an unresolved draft.
-export function liveDestination(e: Editor, target: Shape) {
+export function liveDestination(e: Editor, target: Shape, promote?: () => void, animate = true) {
   const board = e.board.id, page = e.pid, owner = Symbol();
   const span = new DictatedSpan();
   const draft = e.state.edit?.id === target.id && !e.byId.has(target.id);
@@ -112,6 +112,7 @@ export function liveDestination(e: Editor, target: Shape) {
         span.commit(plan);
         if (blank) {
           created = true;
+          promote?.();
           e.finishText(e.state.edit!, plan.value);
         } else {
           area.setRangeText(plan.inserted, plan.start, plan.end, "end");
@@ -191,7 +192,7 @@ export function liveDestination(e: Editor, target: Shape) {
       olderPreviews.push({ activity: prior.activity, full: append(prior.final, pending()), tail: boundary });
     }
     current = { ...prior, interim: heard, activity };
-    if (reveal.update(text(true))) return true;
+    if (animate ? reveal.update(text(true)) : write(text(true), false)) return true;
     olderPreviews.length = count;
     current = prior;
     return false;
@@ -219,7 +220,7 @@ export function liveDestination(e: Editor, target: Shape) {
         ...entry, tail: interimTail({ final: accepted, interim: entry.full, activity: entry.activity }),
       })) : [];
     const preview = text(true);
-    return preview === confirmed || reveal.update(preview);
+    return preview === confirmed || (animate ? reveal.update(preview) : write(preview, false));
   }
   function restart() {
     // Keep received drafts visibly attached to this destination across the

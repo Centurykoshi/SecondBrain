@@ -1,3 +1,4 @@
+import { changeMic, defaultsMic, useMicrophone } from "../features/microphone";
 import { restoreVoiceDraft } from "../features/liveDraft";
 import { FontPicker } from "./FontPicker";
 import {Appearance, ColorField} from "./Appearance";
@@ -6,6 +7,7 @@ import { useState, useEffect, useLayoutEffect, useRef, type CSSProperties } from
 import { stabilizationLabel, stabilizationLevel } from "../editor/stabilizer";
 import { motion } from "motion/react";
 import {
+  Mic,
   Palette,
   MousePointer2,
   Settings,
@@ -628,6 +630,7 @@ const sections = [
   ["Drawing", PenTool],
   ["Images", ImageIcon],
   ["Workspace", PanelsLeftBottom],
+  ["Microphone", Mic],
 ] as const;
 function SettingsPanel({ e }: Props) {
   const p = e.prefs;
@@ -738,6 +741,7 @@ function SettingsPanel({ e }: Props) {
             </>
           )}
           {tab === "Images" && <Images e={e} />}
+          {tab === "Microphone" && <MicrophoneSettings />}
           {tab === "Workspace" && (
             <>
               <p>
@@ -1283,4 +1287,61 @@ export function Panels({ e }: Props) {
         )}
     </>
   );
+}
+
+function MicrophoneSettings() {
+  const p = useMicrophone();
+  const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
+  useEffect(() => {
+    let open = true;
+    const media = navigator.mediaDevices;
+    const refresh = async () => {
+      try {
+        const list = await media.enumerateDevices();
+        if (open) setDevices(list.filter(d => d.kind === "audioinput" && d.deviceId && d.deviceId !== "default"));
+      } catch { /* System default remains available. */ }
+    };
+    void refresh();
+    media?.addEventListener?.("devicechange", refresh);
+    return () => { open = false; media?.removeEventListener?.("devicechange", refresh); };
+  }, []);
+  const toggle = (k: Exclude<keyof typeof defaultsMic, "seconds" | "device">, label: string) =>
+    <Toggle label={label} value={p[k]} on={value => changeMic({ [k]: value })} />;
+  return <>
+    <p>These settings apply to this browser. Opening settings stops recording. Gemini receives audio only during dictation.</p>
+    <Toggle label="Enable voice typing" value={p.mode === "on"} on={on => changeMic({ mode: on ? "on" : "off" })} />
+    <h3>Start automatically</h3>
+    <p>Leave all five off for manual dictation. Select an item and tap the mic to start.</p>
+    {toggle("area", "Draw a new text area")}
+    {toggle("text", "Enter a text box to type")}
+    {toggle("note", "Enter a sticky note to type")}
+    {toggle("select", "Single-click existing text or notes")}
+    {toggle("photo", "Select a photo for a caption")}
+    <label>Pause after silence
+      <select value={p.seconds} onChange={ev => changeMic({ seconds: Number(ev.target.value) })}>
+        {[10,15,30,60,120,300].map(n => <option key={n} value={n}>{n < 60 ? n+" seconds" : n === 60 ? "1 minute" : n/60+" minutes"}</option>)}
+      </select>
+    </label>
+    <h3>Transcription</h3>
+    {toggle("live", "Show live words when available")}
+    <p>Turn this off to transcribe in clips after a pause. Live access depends on your account. Both modes use Gemini.</p>
+    {toggle("animate", "Reveal words as you speak")}
+    {toggle("polish", "Extra formatting pass for live text")}
+    <p>Formatting sends only the dictated text to Gemini and can use extra quota.</p>
+    {toggle("keep", "Keep unconfirmed words on Stop")}
+    {toggle("reconnect", "Retry interrupted live connections")}
+    <h3>Audio input</h3>
+    <label>Microphone
+      <select value={p.device} onChange={ev => changeMic({ device: ev.target.value })}>
+        <option value="">System default</option>
+        {p.device && !devices.some(d => d.deviceId === p.device) && <option value={p.device}>Unavailable device</option>}
+        {devices.map((d,i) => <option key={d.deviceId} value={d.deviceId}>{d.label || "Input "+(i+1)}</option>)}
+      </select>
+    </label>
+    <p>Device names may appear only after you grant microphone access. Audio processing depends on your browser.</p>
+    {toggle("noise", "Suppress background noise")}
+    {toggle("echo", "Cancel echo")}
+    {toggle("gain", "Automatically adjust input level")}
+    <button onClick={() => changeMic(defaultsMic)}>Reset microphone preferences</button>
+  </>;
 }

@@ -70,7 +70,7 @@ function append(before: string, words: string) {
     : words;
 }
 
-export function destination(e: Editor, target: Shape) {
+export function destination(e: Editor, target: Shape, promote?: () => void) {
   const board = e.board.id,
     page = e.pid;
   let caption: string | undefined;
@@ -90,6 +90,7 @@ export function destination(e: Editor, target: Shape) {
       // object. Later phrases keep targeting this ID, even after focus moves.
       if (e.state.editArea && !area.value && e.state.edit) {
         created = true;
+        promote?.();
         e.finishText(e.state.edit, words);
         return;
       }

@@ -53,6 +53,7 @@ test("voice adds text in a blank selection, notes, and independent image caption
   );
   await p.mouse.click(185, 110);
   await p.locator("input[multiple]").setInputFiles("tests/fixtures/flower.jpg");
+  await p.getByRole("button", {name:"Start dictation here"}).click();
   await expect
     .poll(
       () =>

@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useSyncExternalStore } from "react";
+import { useState, useEffect, useRef } from "react";
 import { Mic, MicOff, AudioLines, LoaderCircle } from "lucide-react";
 import type { Editor } from "../editor/Editor";
 import { destination, phrases, wave } from "../features/dictation";
@@ -7,28 +7,14 @@ import { LiveTranscription } from "../features/liveTranscription";
 import { liveDestination } from "../features/liveDestination";
 import s from "./Board.module.css";
 
-const key = "second-brain:voice-v1";
-type Mode = "ask" | "on" | "off";
+import { useMicrophone, changeMic, autoStart, type Mode } from "../features/microphone";
 type Phase = "idle" | "starting" | "listening" | "writing" | "paused" | "reconnecting";
 type LiveDrain = { id: string; scope: string; cancel: () => void; closeInput: () => Promise<void> };
 
-// Read the local preference after hydration. Only explicit actions in this
-// tab may change the active microphone mode.
-const noSubscription = () => () => {};
-function storedMode(): Mode {
-  try {
-    const value = localStorage.getItem(key);
-    if (value === "on" || value === "off") return value;
-  } catch {}
-  return "ask";
-}
-const client = () => true;
-const server = () => false;
-
 export function Voice({ e, liveEnabled = false }: { e: Editor; liveEnabled?: boolean }) {
-  const hydrated = useSyncExternalStore(noSubscription, client, server);
-  const [choice, setMode] = useState<Mode>(storedMode);
-  const mode = hydrated ? choice : "ask";
+  const mic = useMicrophone();
+  const mode = mic.mode;
+  const [grant, permit] = useState("");
   const [visible, setVisible] = useState(true);
   const [status, setStatus] = useState<{ session: string; value: Phase }>();
   const [attempt, retry] = useState(0);
@@ -39,7 +25,7 @@ export function Voice({ e, liveEnabled = false }: { e: Editor; liveEnabled?: boo
   const liveDrain = useRef<LiveDrain | undefined>(undefined);
   const stopLive = useRef<(() => void) | undefined>(undefined);
   const row = e.state.edit ?? (e.ids.size === 1 ? e.selected[0] : undefined);
-  const target =
+  const eligible =
     visible &&
     e.ready &&
     !e.walking &&
@@ -51,16 +37,27 @@ export function Voice({ e, liveEnabled = false }: { e: Editor; liveEnabled?: boo
     ["note", "text", "image"].includes(row.kind)
       ? row
       : undefined;
-  const id = target?.id;
   const scope = e.board.id + "/" + e.pid;
-  const sessionKey = JSON.stringify([scope, id, mode, attempt, liveEnabled]);
+  const id = eligible?.id;
+  const token = id ? scope + "/" + id : "";
+  const editing = !!e.state.edit;
+  const granted = !!token && (grant === token || (editing && grant === token + "/edit"));
+  if (grant && !granted) permit("");
+  const automatic = eligible && autoStart(mic, eligible.kind, editing, !!e.state.editArea);
+  const target = automatic || granted ? eligible : undefined;
+  const enabled = !!target;
+  function startHere() {
+    if (eligible) {
+      permit(token + (editing ? "/edit" : ""));
+      retry(n => n + 1);
+    } else e.message("Draw a text area, double-click to edit, or select an item and tap the mic.");
+  }
+  const sessionKey = JSON.stringify([scope, id, mode, attempt, liveEnabled, enabled]);
   const phase = status?.session === sessionKey ? status.value : "idle";
   function choose(next: Mode) {
-    setMode(next);
+    changeMic({ mode: next });
     setPrompt(false);
-    try {
-      localStorage.setItem(key, next);
-    } catch {}
+    if (next === "off") permit("");
   }
   useEffect(() => {
     const invalidate = () => {
@@ -69,12 +66,19 @@ export function Voice({ e, liveEnabled = false }: { e: Editor; liveEnabled?: boo
     };
     const hide = () => {
       invalidate();
+      permit("");
       setVisible(false);
     };
     const cancelDrain = (ev: KeyboardEvent) => {
       if (ev.key === "Escape" && !ev.isComposing) liveDrain.current?.cancel();
     };
     const show = () => setVisible(!document.hidden);
+    const stopMoving = (ev: PointerEvent) => {
+      if (ev.target === e.top) permit("");
+    };
+    window.addEventListener("pointerdown", stopMoving, true);
+    window.addEventListener("blur", hide);
+    window.addEventListener("focus", show);
     const visibility = () => (document.hidden ? hide() : show());
     document.addEventListener("visibilitychange", visibility);
     window.addEventListener("pagehide", hide);
@@ -82,20 +86,26 @@ export function Voice({ e, liveEnabled = false }: { e: Editor; liveEnabled?: boo
     window.addEventListener("keydown", cancelDrain, true);
     return () => {
       invalidate();
+      window.removeEventListener("pointerdown", stopMoving, true);
+      window.removeEventListener("blur", hide);
+      window.removeEventListener("focus", show);
       window.removeEventListener("keydown", cancelDrain, true);
       document.removeEventListener("visibilitychange", visibility);
       window.removeEventListener("pagehide", hide);
       window.removeEventListener("pageshow", show);
     };
-  }, []);
+  }, [e]);
   useEffect(() => {
     const setPhase = (value: Phase) => setStatus({ session: sessionKey, value });
     const pending = liveDrain.current;
     if (pending && (pending.id !== id || pending.scope !== scope)) pending.cancel();
     if (mode !== "on" || !target) return;
     const targetId = target.id;
-    const write = destination(e, target);
-    const liveWrite = liveDestination(e, target);
+    // A blank area becomes a selected shape at the first committed phrase.
+    // Carry this recording across that transition only, never a later selection.
+    const promote = () => { if (!closed && !discard && e.state.editArea) permit(token); };
+    const write = destination(e, target, promote);
+    const liveWrite = liveDestination(e, target, promote, mic.animate && !e.prefs.reduced);
     const session = new AbortController();
     let reconnectTimer: number | undefined, timer: number | undefined;
     let live: LiveTranscription | undefined, liveReady = false;
@@ -114,14 +124,14 @@ export function Voice({ e, liveEnabled = false }: { e: Editor; liveEnabled?: boo
     let idleTimer: number | undefined;
     function checkIdle() {
       if (closed || stopping) return;
-      const left = 120000 - (performance.now() - lastSpeech);
+      const left = mic.seconds * 1000 - (performance.now() - lastSpeech);
       if (left > 0) {
         idleTimer = window.setTimeout(checkIdle, left);
         return;
       }
       dispose(false, true);
       setPhase("paused");
-      e.message("Voice paused after two minutes of silence. Tap the mic to resume.");
+      e.message("Voice paused after silence. Tap the mic to resume.");
     }
     let writing = false, retries = 0, stopping = false, rotating = false;
     let pump: number | undefined;
@@ -191,7 +201,7 @@ export function Voice({ e, liveEnabled = false }: { e: Editor; liveEnabled?: boo
               return;
             }
             if (valid() && typeof data.text === "string" && data.text) {
-              if (!closed && liveValid() && target && target.kind !== "image" &&
+              if (mic.animate && !e.prefs.reduced && !closed && liveValid() && target && target.kind !== "image" &&
                   !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
                 const preview = liveDestination(e, target);
                 if (preview.interim(data.text)) {
@@ -227,7 +237,7 @@ export function Voice({ e, liveEnabled = false }: { e: Editor; liveEnabled?: boo
     function settleLive(keepDraft: boolean) {
       cancelFormatting();
       if (liveValid() && liveWrite.hasDraft()) {
-        if (keepDraft) {
+        if (keepDraft && mic.keep) {
           const result = liveWrite.finishDraft();
           if (result === "saved") e.message("Kept the last live words. Check them for accuracy.");
           else if (result === "conflict") e.message("The text changed, so the unconfirmed words were not saved.");
@@ -343,7 +353,7 @@ export function Voice({ e, liveEnabled = false }: { e: Editor; liveEnabled?: boo
     function reconnect(denied = false) {
       if (closed || !liveValid()) return;
       liveReady = false;
-      if (denied || retries >= 3) {
+      if (denied || !mic.reconnect || retries >= 3) {
         e.message("Live voice unavailable. Check the last words and tap the mic to resume.");
         setPhase("paused");
         dispose(false, true);
@@ -387,7 +397,7 @@ export function Voice({ e, liveEnabled = false }: { e: Editor; liveEnabled?: boo
         final(text, endedActivity) {
           if (live !== candidate || !liveValid()) return;
           if (!liveWrite.final(text, endedActivity)) fail("Text changed while dictating. Select it again to resume.");
-          else scheduleFormatting();
+          else if (mic.polish) scheduleFormatting();
         },
         failed(unsent = []) {
           if (closed || live !== candidate) return;
@@ -442,9 +452,10 @@ export function Voice({ e, liveEnabled = false }: { e: Editor; liveEnabled?: boo
         void context.resume().catch(() => {});
         stream = await navigator.mediaDevices.getUserMedia({
           audio: {
-            noiseSuppression: true,
-            echoCancellation: true,
-            autoGainControl: true,
+            deviceId: mic.device ? { exact: mic.device } : undefined,
+            noiseSuppression: mic.noise,
+            echoCancellation: mic.echo,
+            autoGainControl: mic.gain,
           },
         });
         if (closed) {
@@ -470,7 +481,7 @@ export function Voice({ e, liveEnabled = false }: { e: Editor; liveEnabled?: boo
         lastSpeech = performance.now();
         checkIdle();
         // Capture first so speech during token setup is available in either mode.
-        if (liveEnabled) void connectLive(false);
+        if (liveEnabled && mic.live) void connectLive(false);
         else setPhase("listening");
       } catch (err) {
         if (!closed)
@@ -492,7 +503,7 @@ export function Voice({ e, liveEnabled = false }: { e: Editor; liveEnabled?: boo
     };
     // Track the destination by ID, not by object identity on every edit.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [e, id, mode, scope, liveEnabled, attempt, sessionKey]);
+  }, [e, id, mode, scope, liveEnabled, attempt, sessionKey, mic, enabled]);
   const active = phase === "listening" || phase === "writing";
   const busy = phase === "writing" || phase === "starting" || phase === "reconnecting";
   const Icon =
@@ -515,7 +526,7 @@ export function Voice({ e, liveEnabled = false }: { e: Editor; liveEnabled?: boo
             ? "Starting microphone"
             : mode === "ask"
               ? "Set up voice typing"
-              : "Voice typing on · Select text, a note, or a photo";
+              : eligible ? "Start dictation here" : "Voice typing ready";
   const ask =
     mode === "ask" &&
     !e.state.popup &&
@@ -534,7 +545,7 @@ export function Voice({ e, liveEnabled = false }: { e: Editor; liveEnabled?: boo
         type="button"
         aria-label={label}
         title={label}
-        aria-pressed={mode !== "off"}
+        aria-pressed={active || busy}
         data-live={active}
         onClick={() => {
           if (mode === "ask") {
@@ -545,11 +556,9 @@ export function Voice({ e, liveEnabled = false }: { e: Editor; liveEnabled?: boo
             }
           } else if (mode === "off") {
             choose("on");
-            if (!target)
-              e.message(
-                "Select a photo, note or text, or drag an empty area to dictate.",
-              );
-          } else if (phase === "paused") retry(n => n + 1);
+            startHere();
+          } else if (phase === "idle" && eligible) startHere();
+          else if (phase === "paused") retry(n => n + 1);
           else {
             stopLive.current?.();
             choose("off");
@@ -566,8 +575,7 @@ export function Voice({ e, liveEnabled = false }: { e: Editor; liveEnabled?: boo
         <div className={s.voiceAsk} role="group" aria-label="Voice typing">
           <strong>Type by speaking</strong>
           <p>
-            Listen automatically when you select a photo, note, text or empty
-            area. {liveEnabled
+            Choose when recording starts in Settings → Microphone. {liveEnabled && mic.live
               ? "Gemini transcribes your speech and formats the dictated text. If live voice is unavailable, it receives audio clips. Free-tier audio may be reviewed by Google; avoid sensitive information."
               : "Audio goes to Gemini as clips."}
           </p>
@@ -577,10 +585,7 @@ export function Voice({ e, liveEnabled = false }: { e: Editor; liveEnabled?: boo
               className={s.blue}
               onClick={() => {
                 choose("on");
-                if (!target)
-                  e.message(
-                    "Select a photo, note, text or empty area to start.",
-                  );
+                startHere();
               }}
             >
               Enable mic
