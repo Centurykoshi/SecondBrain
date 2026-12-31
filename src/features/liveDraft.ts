@@ -35,3 +35,7 @@ export function showVoiceDraft(input: HTMLTextAreaElement, text: string, minimum
     input.style.height = Math.max(minimumHeight, input.scrollHeight) + "px";
   }
 }
+
+export function stillShowingDraft(input: HTMLTextAreaElement) {
+  return drafts.get(input)?.shown === input.value;
+}

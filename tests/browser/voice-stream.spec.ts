@@ -387,3 +387,23 @@ test("speech during a slow token request reaches the first connection", async ({
   await expect.poll(() => h.peers[0]?.ends).toBe(1);
   expect(h.count()).toEqual({ tokens: 1, batch: 0 });
 });
+
+test("format only confirmed speech and do not send pre-existing note text", async ({ page: p }) => {
+  const h = await setup(p);
+  const requests: string[] = [];
+  await p.route("**/api/dictate/format", async route => {
+    requests.push(route.request().postData() ?? "");
+    await route.fulfill({ json: { text: "Hello, world!" } });
+  });
+  await begin(p);
+  await p.keyboard.insertText("Private:");
+  await tone(p, true);
+  await expect.poll(() => h.peers[0]?.audio ?? 0).toBeGreaterThan(0);
+  interim(h.peers[0], "hello world");
+  await expect(p.getByLabel("Type in selected area")).toHaveValue("Private: hello world");
+  expect(requests).toEqual([]);
+  await tone(p, false);
+  final(h.peers[0], "hello world");
+  await expect(p.getByLabel("Type in selected area")).toHaveValue("Private: Hello, world!");
+  expect(requests).toEqual(["hello world"]);
+});
