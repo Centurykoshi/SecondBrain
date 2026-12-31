@@ -1,0 +1,84 @@
+.field {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  font-size: 14px;
+  font-weight: 550;
+}
+.field[data-compact="true"] {
+  font-size: 12px;
+  gap: 4px;
+  padding: 0 4px;
+}
+.field button.trigger {
+  border: 1px solid var(--panel-line);
+  padding: 0 10px;
+  gap: 6px;
+  justify-content: space-between;
+  width: min(68%, 280px);
+  height: 38px;
+  background: var(--paper);
+  border-radius: 9px;
+}
+.field[data-compact="true"] button.trigger {
+  width: 73%;
+  height: 32px;
+  padding: 0 6px;
+}
+.field .trigger span {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  font-size: 17px;
+  font-weight: 400;
+}
+.field[data-compact="true"] .trigger span {
+  font-size: 14px;
+}
+.field .trigger svg,
+.field .faces svg {
+  width: 15px;
+  height: 15px;
+}
+.field .faces {
+  position: fixed;
+  margin: 0;
+  inset: auto;
+  padding: 5px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: 14px;
+  background: var(--chrome);
+  color: var(--ink);
+  border: 1px solid var(--panel-line);
+  box-shadow:
+    0 12px 36px #121a2926,
+    0 3px 6px #121a290c;
+  font:
+    14px system-ui,
+    sans-serif;
+}
+.field .faces button {
+  width: 100%;
+  height: 44px;
+  justify-content: flex-start;
+  gap: 8px;
+  border-radius: 9px;
+  padding: 0 12px;
+  font-weight: 450;
+}
+.field .faces button span {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  font-size: 22px;
+}
+.field .faces button[aria-selected="true"] {
+  background: color-mix(in srgb, var(--blue) 10%, transparent);
+  color: var(--accent-ink);
+}
+.field .faces button svg {
+  margin-left: auto;
+}

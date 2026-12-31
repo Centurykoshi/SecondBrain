@@ -1,6 +1,7 @@
 import { headers } from "next/headers";
 import Workspace from "../components/Workspace";
 import { auth, googleEnabled } from "../server/auth";
+import { canUseLiveVoice } from "../server/live-policy";
 
 import { Suspense } from "react";
 
@@ -43,6 +44,7 @@ async function AccountWorkspace({
     <Workspace
       account={workspace === "device" ? undefined : account}
       deviceMode={workspace === "device" && !!account}
+      liveVoiceEnabled={workspace !== "device" && canUseLiveVoice(account?.id)}
       accountsEnabled={!!auth}
       googleEnabled={googleEnabled}
       initialGoogleError={authError === "google"}

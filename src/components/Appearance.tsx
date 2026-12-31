@@ -12,6 +12,7 @@ import {
   FileText,
   SlidersHorizontal,
 } from "lucide-react";
+import { FontPicker } from "./FontPicker";
 import type { Editor } from "../editor/Editor";
 import { isDark, patternStyle, patterns } from "../editor/appearance";
 import s from "./Appearance.module.css";
@@ -247,6 +248,20 @@ export function Appearance({ e }: { e: Editor }) {
         </div>
       </div>
       <div className={s.row}>
+        <FontPicker
+          value={p.writingFont ?? "Koshi Ink"}
+          on={(writingFont) => e.pref({ writingFont })}
+        />
+      </div>
+      <div className={s.specimen} style={(p.writingFont ?? "Koshi Ink") === "Koshi Ink" ? { fontFamily: '"Koshi Ink", Arial, sans-serif', fontSynthesis: "none" } : {fontFamily:p.writingFont}}>
+        A place for ideas
+      </div>
+      <label className={s.useFont}>
+        Use this font in menus too
+        <input type="checkbox" checked={!!p.fontInMenus}
+          onChange={ev => e.pref({fontInMenus:ev.target.checked})}/>
+      </label>
+      <div className={s.row}>
         <strong>Pattern</strong>
         <div className={s.mode}>
           {patterns.map((kind) => (
@@ -361,6 +376,8 @@ export function Appearance({ e }: { e: Editor }) {
         className={s.reset}
         onClick={() =>
           e.pref({
+            writingFont: "Koshi Ink",
+            fontInMenus: false,
             theme: "System",
             paper: "Off-white",
             background: "#fbf6ee",

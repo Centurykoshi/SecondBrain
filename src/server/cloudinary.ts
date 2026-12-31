@@ -18,8 +18,13 @@ export function isCloudImage(payload: Buffer | null, size: number) {
   return size > locator.length && !!payload?.equals(locator);
 }
 
-// Confirm signed delivery once per server instance before storing locators.
-let verified = false;
+// Legacy inline bytes always have the recorded size, including tiny tails.
+export function rawLocator(size: number) {
+  const marker = Buffer.from("cld:raw");
+  return size === marker.length ? Buffer.from("cld:raw1") : marker;
+}
+type Resource = "image" | "raw";
+const verified = new Set<Resource>();
 export async function uploadImage(owner: string, digest: string, data: Buffer) {
   const settings = config();
   // Full-sized chunks can be the beginning of a large, split original.
@@ -35,11 +40,31 @@ export async function uploadImage(owner: string, digest: string, data: Buffer) {
           : null;
   if (!type) return false;
 
+  await store(owner, digest, data, "image", type);
+  return true;
+}
+
+export async function uploadPart(owner: string, digest: string, data: Buffer) {
+  if (await uploadImage(owner, digest, data)) return locator;
+  // Split originals and non-image fragments must round-trip byte for byte.
+  await store(owner, digest, data, "raw", "bin");
+  return rawLocator(data.length);
+}
+
+async function store(
+  owner: string,
+  digest: string,
+  data: Buffer,
+  resource: Resource,
+  type: string,
+) {
+  const settings = config();
+  if (!settings) throw Error("Missing image storage configuration");
   const { cloud, key, secret } = settings;
   const params = {
     folder,
     overwrite: "false",
-    public_id: nameFor(owner, digest),
+    public_id: nameFor(owner, digest) + (resource === "raw" ? ".bin" : ""),
     timestamp: String(Math.floor(Date.now() / 1000)),
     type: "authenticated",
   };
@@ -58,11 +83,13 @@ export async function uploadImage(owner: string, digest: string, data: Buffer) {
   form.set("api_key", key);
   form.set(
     "file",
-    new Blob([new Uint8Array(data)], { type: "image/" + type }),
+    new Blob([new Uint8Array(data)], {
+      type: resource === "raw" ? "application/octet-stream" : "image/" + type,
+    }),
     "image." + type,
   );
   const result = await fetch(
-    `https://api.cloudinary.com/v1_1/${cloud}/image/upload`,
+    `https://api.cloudinary.com/v1_1/${cloud}/${resource}/upload`,
     {
       method: "POST",
       body: form,
@@ -76,26 +103,30 @@ export async function uploadImage(owner: string, digest: string, data: Buffer) {
     info.public_id !== folder + "/" + params.public_id ||
     info.type !== "authenticated" ||
     info.bytes !== data.length ||
-    info.resource_type !== "image"
+    info.resource_type !== resource
   )
     throw Error("Unexpected upload");
-  if (!verified) {
-    await downloadImage(owner, digest);
-    verified = true;
+  if (!verified.has(resource)) {
+    await downloadImage(owner, digest, resource);
+    verified.add(resource);
   }
-  return true;
 }
 
-export async function downloadImage(owner: string, digest: string) {
+export async function downloadImage(
+  owner: string,
+  digest: string,
+  resource: Resource = "image",
+) {
   const settings = config();
   if (!settings) throw Error("Missing image storage configuration");
-  const path = folder + "/" + nameFor(owner, digest);
+  const path =
+    folder + "/" + nameFor(owner, digest) + (resource === "raw" ? ".bin" : "");
   const signature = createHash("sha1")
     .update(path + settings.secret)
     .digest("base64url")
     .slice(0, 8);
   const response = await fetch(
-    `https://res.cloudinary.com/${settings.cloud}/image/authenticated/s--${signature}--/${path}`,
+    `https://res.cloudinary.com/${settings.cloud}/${resource}/authenticated/s--${signature}--/${path}`,
     {
       cache: "no-store",
       signal: AbortSignal.timeout(15000),

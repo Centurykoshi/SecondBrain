@@ -1,23 +1,43 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useSyncExternalStore } from "react";
 import { Mic, MicOff, AudioLines, LoaderCircle } from "lucide-react";
 import type { Editor } from "../editor/Editor";
 import { destination, phrases, wave } from "../features/dictation";
+import { Activity, ClipQueue, PendingAudio } from "../features/voiceAudio";
 import { LiveTranscription } from "../features/liveTranscription";
 import { liveDestination } from "../features/liveDestination";
 import s from "./Board.module.css";
 
 const key = "second-brain:voice-v1";
 type Mode = "ask" | "on" | "off";
-type Phase = "idle" | "starting" | "listening" | "writing";
+type Phase = "idle" | "starting" | "listening" | "writing" | "paused" | "reconnecting";
+type LiveDrain = { id: string; scope: string; cancel: () => void; closeInput: () => Promise<void> };
 
-export function Voice({ e }: { e: Editor }) {
-  const [mode, setMode] = useState<Mode>("ask");
+// Read the local preference after hydration. Only explicit actions in this
+// tab may change the active microphone mode.
+const noSubscription = () => () => {};
+function storedMode(): Mode {
+  try {
+    const value = localStorage.getItem(key);
+    if (value === "on" || value === "off") return value;
+  } catch {}
+  return "ask";
+}
+const client = () => true;
+const server = () => false;
+
+export function Voice({ e, liveEnabled = false }: { e: Editor; liveEnabled?: boolean }) {
+  const hydrated = useSyncExternalStore(noSubscription, client, server);
+  const [choice, setMode] = useState<Mode>(storedMode);
+  const mode = hydrated ? choice : "ask";
   const [visible, setVisible] = useState(true);
-  const [phase, setPhase] = useState<Phase>("idle");
+  const [status, setStatus] = useState<{ session: string; value: Phase }>();
+  const [attempt, retry] = useState(0);
   const [prompt, setPrompt] = useState(false);
 
   const generation = useRef(0);
   const liveConnection = useRef<LiveTranscription | undefined>(undefined);
+  const liveDrain = useRef<LiveDrain | undefined>(undefined);
+  const stopLive = useRef<(() => void) | undefined>(undefined);
   const row = e.state.edit ?? (e.ids.size === 1 ? e.selected[0] : undefined);
   const target =
     visible &&
@@ -33,6 +53,8 @@ export function Voice({ e }: { e: Editor }) {
       : undefined;
   const id = target?.id;
   const scope = e.board.id + "/" + e.pid;
+  const sessionKey = JSON.stringify([scope, id, mode, attempt, liveEnabled]);
+  const phase = status?.session === sessionKey ? status.value : "idle";
   function choose(next: Mode) {
     setMode(next);
     setPrompt(false);
@@ -41,42 +63,68 @@ export function Voice({ e }: { e: Editor }) {
     } catch {}
   }
   useEffect(() => {
-    try {
-      const v = localStorage.getItem(key);
-      if (v === "on" || v === "off") setMode(v);
-    } catch {}
-    const hide = () => {
+    const invalidate = () => {
       generation.current++;
+      liveDrain.current?.cancel();
+    };
+    const hide = () => {
+      invalidate();
       setVisible(false);
+    };
+    const cancelDrain = (ev: KeyboardEvent) => {
+      if (ev.key === "Escape" && !ev.isComposing) liveDrain.current?.cancel();
     };
     const show = () => setVisible(!document.hidden);
     const visibility = () => (document.hidden ? hide() : show());
-    visibility();
     document.addEventListener("visibilitychange", visibility);
     window.addEventListener("pagehide", hide);
     window.addEventListener("pageshow", show);
+    window.addEventListener("keydown", cancelDrain, true);
     return () => {
-      generation.current++;
+      invalidate();
+      window.removeEventListener("keydown", cancelDrain, true);
       document.removeEventListener("visibilitychange", visibility);
       window.removeEventListener("pagehide", hide);
       window.removeEventListener("pageshow", show);
     };
   }, []);
   useEffect(() => {
-    setPhase("idle");
+    const setPhase = (value: Phase) => setStatus({ session: sessionKey, value });
+    const pending = liveDrain.current;
+    if (pending && (pending.id !== id || pending.scope !== scope)) pending.cancel();
     if (mode !== "on" || !target) return;
+    const targetId = target.id;
     const write = destination(e, target);
     const liveWrite = liveDestination(e, target);
     const session = new AbortController();
+    let reconnectTimer: number | undefined, timer: number | undefined;
     let live: LiveTranscription | undefined, liveReady = false;
+    let backlogDone: (() => void) | undefined;
+    let ownDrain: LiveDrain | undefined;
     const epoch = generation.current;
     let closed = false,
       discard = false;
     let ctx: AudioContext | undefined,
       stream: MediaStream | undefined,
       node: AudioWorkletNode | undefined;
-    let chain = Promise.resolve(),
-      queued = 0;
+    const clips = new ClipQueue();
+    const waiting = new PendingAudio();
+    const input = new Activity();
+    let lastSpeech = performance.now();
+    let idleTimer: number | undefined;
+    function checkIdle() {
+      if (closed || stopping) return;
+      const left = 120000 - (performance.now() - lastSpeech);
+      if (left > 0) {
+        idleTimer = window.setTimeout(checkIdle, left);
+        return;
+      }
+      dispose(false, true);
+      setPhase("paused");
+      e.message("Voice paused after two minutes of silence. Tap the mic to resume.");
+    }
+    let writing = false, retries = 0, stopping = false, rotating = false;
+    let pump: number | undefined;
     const valid = () => !discard && epoch === generation.current &&
       e.board.id + "/" + e.pid === scope;
     const liveValid = () => valid() && liveWrite.valid();
@@ -84,68 +132,140 @@ export function Voice({ e }: { e: Editor }) {
       if (!valid()) return;
       e.message(error);
       if (!closed) {
-        choose("off");
-        setPhase("idle");
+        setPhase("paused");
         dispose(true);
       }
     };
+    async function sendClips() {
+      if (writing) return;
+      writing = true;
+      if (!closed) setPhase("writing");
+      try {
+        while (valid()) {
+          const frames = clips.next();
+          if (!frames || (!e.byId.has(targetId) && e.state.edit?.id !== targetId)) break;
+          const request = new AbortController();
+          const abort = () => request.abort();
+          session.signal.addEventListener("abort", abort, { once: true });
+          const timeout = window.setTimeout(abort, 24000);
+          try {
+            const result = await fetch("/api/dictate", {
+              method: "POST", headers: { "Content-Type": "audio/wav" },
+              body: wave(frames), signal: request.signal,
+            });
+            const data = await result.json();
+            if (!result.ok) {
+              fail(data.error || "Voice typing paused. Try again.");
+              return;
+            }
+            if (valid() && data.text && (e.byId.has(targetId) || e.state.edit?.id === targetId))
+              write(data.text);
+          } finally {
+            window.clearTimeout(timeout);
+            session.signal.removeEventListener("abort", abort);
+          }
+        }
+      } catch {
+        fail("Voice typing lost its connection. Please try again.");
+      } finally {
+        writing = false;
+        if (!closed) setPhase("listening");
+      }
+    }
     const detector = phrases((frames) => {
       if (!valid()) return;
-      if (queued >= 3) {
-        fail("Transcription is falling behind. Pause and try again.");
+      if (!clips.put(frames)) {
+        e.message("A minute of speech is waiting. Finishing queued phrases. Repeat the last phrase.");
+        setPhase("paused");
+        dispose();
         return;
       }
-      queued++;
-      if (!closed) setPhase("writing");
-      chain = chain
-        .then(async () => {
-          if (!valid() || (!e.byId.has(target.id) && e.state.edit?.id !== target.id)) return;
-          const result = await fetch("/api/dictate", {
-            method: "POST",
-            headers: { "Content-Type": "audio/wav" },
-            body: wave(frames),
-            signal: AbortSignal.timeout(24000),
-          });
-          const data = await result.json();
-          if (!result.ok) {
-            fail(data.error || "Voice typing paused. Try again.");
-            return;
-          }
-          if (valid() && data.text && (e.byId.has(target.id) || e.state.edit?.id === target.id)) write(data.text);
-        })
-        .catch(() =>
-          fail("Voice typing lost its connection. Please try again."),
-        )
-        .finally(() => {
-          queued--;
-          if (!closed && !queued) setPhase("listening");
-        });
+      void sendClips();
     });
-    function dispose(cancel = false) {
+    function settleLive(keepDraft: boolean) {
+      if (liveValid() && liveWrite.hasDraft()) {
+        if (keepDraft) {
+          const result = liveWrite.finishDraft();
+          if (result === "saved") e.message("Kept the last live words. Check them for accuracy.");
+          else if (result === "conflict") e.message("The text changed, so the unconfirmed words were not saved.");
+        } else e.message("Voice stopped before the last words were confirmed.");
+      }
+      liveWrite.clear();
+    }
+    function dispose(cancel = false, keepDraft = false) {
       if (closed) {
-        if (cancel) { discard = true; live?.stop(); liveWrite.clear(); }
+        if (cancel) {
+          discard = true;
+          session.abort();
+          live?.stop();
+          if (liveConnection.current === live) liveConnection.current = undefined;
+          if (liveDrain.current === ownDrain) liveDrain.current = undefined;
+          liveWrite.clear();
+        }
         return;
       }
       closed = true;
+      const release = backlogDone;
+      if (release && liveDrain.current === ownDrain) liveDrain.current = undefined;
       discard = cancel;
+      window.clearTimeout(pump);
+      window.clearTimeout(idleTimer);
+      waiting.clear();
+      window.clearTimeout(reconnectTimer);
       window.clearTimeout(timer);
       if (live) {
+        const connection = live;
         if (cancel || !liveReady) {
           session.abort();
-          live.stop();
-          liveWrite.clear();
+          connection.stop();
+          if (liveConnection.current === connection) liveConnection.current = undefined;
+          settleLive(keepDraft);
+          release?.();
         } else {
-          // Stopping on the same selection gives the existing Live turn a
-          // short finalization window. No audio is replayed to another API.
-          void live.finish().finally(() => liveWrite.clear());
+          // Disconnect the microphone now; allow received text to settle on
+          // this destination only. A new capture can drain accepted frames
+          // without waiting through the rest of the provider window.
+          const completed = connection.finish().then(() => {
+            release?.();
+            if (liveDrain.current !== ownDrain) return;
+            liveDrain.current = undefined;
+            if (liveConnection.current === connection) liveConnection.current = undefined;
+            settleLive(keepDraft);
+          });
+          ownDrain = liveDrain.current = {
+            id: targetId, scope,
+            cancel: () => dispose(true),
+            closeInput: () => { void connection.finish(true); return completed; },
+          };
         }
       } else if (!cancel) detector.flush();
       else session.abort();
       node?.disconnect();
       if (node) node.port.onmessage = null;
       stream?.getTracks().forEach((t) => t.stop());
-      if (ctx && ctx.state !== "closed") void ctx.close();
+      if (ctx && ctx.state !== "closed") void ctx.close().catch(() => {});
     }
+    const stopFromControl = () => {
+      if (!live) return;
+      if (liveReady && live.accepting && waiting.size) {
+        // Stop capture immediately. Allow only the existing connection to
+        // consume the bounded backlog. A selection change cancels the drain.
+        stopping = true;
+        stream?.getTracks().forEach(track => track.stop());
+        let release!: () => void;
+        const drained = new Promise<void>(resolve => { release = resolve; });
+        backlogDone = release;
+        ownDrain = liveDrain.current = {
+          id: targetId, scope, cancel: () => dispose(true),
+          closeInput: () => { dispose(false, true); return drained; },
+        };
+        flushWaiting();
+      } else {
+        if (waiting.size && !liveReady) e.message("Stopped before buffered speech could be sent.");
+        dispose(false, true);
+      }
+    };
+    stopLive.current = stopFromControl;
     function cancel(ev: KeyboardEvent) {
       if (ev.key === "Escape" && !ev.isComposing) {
         dispose(true);
@@ -153,14 +273,120 @@ export function Voice({ e }: { e: Editor }) {
       }
     }
     window.addEventListener("keydown", cancel, true);
+    function deliver(frame: Int16Array) {
+      if (input.detect(frame)) lastSpeech = performance.now();
+      if (!live) detector.push(frame);
+      else if (liveReady && live.accepting && !waiting.size) live.push(frame);
+      else if (!waiting.add(frame)) {
+        e.message("Voice connection stalled. Check the last words and tap the mic to resume.");
+        setPhase("paused");
+        dispose(false, true);
+      }
+    }
+    function flushWaiting() {
+      window.clearTimeout(pump);
+      if (closed || !liveValid() || document.hidden) return;
+      if (!live) {
+        while (waiting.size && !closed) for (const frame of waiting.take()) detector.push(frame);
+      } else if (liveReady && live.accepting) {
+        const next = waiting.take();
+        while (next.length && live.accepting) live.push(next.shift()!);
+        if (next.length) waiting.prepend(next);
+      } else return;
+      if (waiting.size) pump = window.setTimeout(flushWaiting, 20);
+      else if (stopping) dispose(false, true);
+    }
+    function reconnect(denied = false) {
+      if (closed || !liveValid()) return;
+      liveReady = false;
+      if (denied || retries >= 3) {
+        e.message("Live voice unavailable. Check the last words and tap the mic to resume.");
+        setPhase("paused");
+        dispose(false, true);
+        return;
+      }
+      setPhase("reconnecting");
+      const delay = 550 * (1 << retries++);
+      reconnectTimer = window.setTimeout(() => {
+        if (!closed && liveValid() && !document.hidden) void connectLive(true);
+      }, delay);
+    }
+    async function renew(connection: LiveTranscription) {
+      if (closed || stopping || rotating || live !== connection) return;
+      rotating = true;
+      liveReady = false;
+      setPhase("reconnecting");
+      await connection.finish();
+      rotating = false;
+      if (closed || !liveValid() || live !== connection || document.hidden) return;
+      liveWrite.restart();
+      retries = 0;
+      await connectLive(true);
+    }
+    function batchFallback() {
+      live = undefined;
+      liveConnection.current = undefined;
+      liveReady = false;
+      liveWrite.clear();
+      e.message("Live voice typing is unavailable. Using the original voice transcription.");
+      setPhase("listening");
+      flushWaiting();
+    }
+    async function connectLive(recovery: boolean) {
+      liveConnection.current?.stop();
+      const candidate = new LiveTranscription({
+        interim(text, activity) {
+          if (live === candidate && liveValid() && !liveWrite.interim(text, activity))
+            fail("Text changed while dictating. Select it again to resume.");
+        },
+        final(text, endedActivity) {
+          if (live === candidate && liveValid() && !liveWrite.final(text, endedActivity))
+            fail("Text changed while dictating. Select it again to resume.");
+        },
+        failed(unsent = []) {
+          if (closed || live !== candidate) return;
+          if (stopping) { liveReady = false; dispose(false, true); return; }
+          if (!waiting.prepend(unsent)) { reconnect(true); return; }
+          if (!recovery && !candidate.sentAudio) { batchFallback(); return; }
+          liveWrite.restart();
+          reconnect();
+        },
+        expiring() { void renew(candidate); },
+      });
+      live = candidate;
+      liveConnection.current = candidate;
+      try {
+        await candidate.connect(session.signal);
+        if (closed || live !== candidate || !liveValid() || document.hidden) {
+          candidate.stop();
+          return;
+        }
+        liveReady = true;
+        setPhase("listening");
+        flushWaiting();
+      } catch {
+        candidate.stop();
+        if (closed || session.signal.aborted || live !== candidate) return;
+        if (recovery) reconnect(candidate.denied);
+        else batchFallback();
+      }
+    }
     async function start() {
-      if (closed || document.hidden) return;
+      if (closed) return;
+      if (document.hidden) { setVisible(false); return; }
       if (e.gesture) {
         timer = window.setTimeout(start, 100);
         return;
       }
       setPhase("starting");
       try {
+        // Let an immediately restarted mic claim the same note only after
+        // its preceding connection has delivered all already-received text.
+        const drain = liveDrain.current;
+        if (drain) {
+          await drain.closeInput();
+          if (closed || document.hidden || !liveValid()) return;
+        }
         if (!navigator.mediaDevices?.getUserMedia || !window.AudioWorkletNode) {
           fail("Open in Chrome or Safari with microphone access.");
           return;
@@ -185,64 +411,21 @@ export function Voice({ e }: { e: Editor }) {
           fail("Tap the mic to resume voice typing.");
           return;
         }
-        // Close any previously draining session before connecting another.
-        liveConnection.current?.stop();
-        const candidate = new LiveTranscription({
-          interim(text) {
-            if (liveValid() && !liveWrite.interim(text)) {
-              fail("Text changed while dictating. Select it again to resume.");
-            }
-          },
-          final(text) {
-            if (liveValid() && !liveWrite.final(text)) {
-              fail("Text changed while dictating. Select it again to resume.");
-            }
-          },
-          failed() {
-            if (!closed) fail("Live voice typing lost its connection. Select again to resume.");
-          },
-          expiring() {
-            if (closed) return;
-            dispose();
-            setPhase("idle");
-            e.message("Voice paused after two minutes. Deselect and select again to resume.");
-          },
-        });
-        live = candidate;
-        liveConnection.current = candidate;
-        try {
-          await candidate.connect(session.signal);
-          liveReady = true;
-        } catch {
-          candidate.stop();
-          if (closed || session.signal.aborted) return;
-          // No PCM has been streamed yet, so the old phrase route is safe.
-          live = undefined;
-          if (liveConnection.current === candidate) liveConnection.current = undefined;
-          e.message("Live voice typing is unavailable. Using the original voice transcription.");
-        }
-        if (closed) { candidate.stop(); return; }
         const source = context.createMediaStreamSource(stream);
         node = new AudioWorkletNode(context, "voice-input");
         node.port.onmessage = (ev) => {
-          if (!closed && !document.hidden) {
-            if (liveReady && live) live.push(ev.data);
-            else detector.push(ev.data);
-          }
+          if (!closed && !stopping && !document.hidden) deliver(ev.data);
         };
         source.connect(node);
         node.connect(context.destination);
         stream.getAudioTracks()[0].onended = () => {
-          if (!closed) fail("Microphone disconnected.");
+          if (!closed && !stopping) fail("Microphone disconnected.");
         };
-        setPhase("listening");
-        timer = window.setTimeout(() => {
-          dispose();
-          setPhase("idle");
-          e.message(
-            "Voice paused after two minutes. Deselect and select again to resume.",
-          );
-        }, 120000);
+        lastSpeech = performance.now();
+        checkIdle();
+        // Capture first so speech during token setup is available in either mode.
+        if (liveEnabled) void connectLive(false);
+        else setPhase("listening");
       } catch (err) {
         if (!closed)
           fail(
@@ -252,25 +435,30 @@ export function Voice({ e }: { e: Editor }) {
           );
       }
     }
-    let timer = window.setTimeout(start, e.state.editArea ? 0 : 120);
+    timer = window.setTimeout(start, e.state.editArea ? 0 : 120);
     return () => {
       window.clearTimeout(timer);
       window.removeEventListener("keydown", cancel, true);
-      dispose();
+      if (stopLive.current === stopFromControl) stopLive.current = undefined;
+      // A click-away, unmount, or destination change is not a request to
+      // save speculative Live words. Intentional stops have already drained.
+      if (!closed && !stopping) dispose(!!live);
     };
     // Track the destination by ID, not by object identity on every edit.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [e, id, mode, scope]);
+  }, [e, id, mode, scope, liveEnabled, attempt, sessionKey]);
   const active = phase === "listening" || phase === "writing";
+  const busy = phase === "writing" || phase === "starting" || phase === "reconnecting";
   const Icon =
     mode === "off"
       ? MicOff
-      : phase === "writing" || phase === "starting"
+      : busy
         ? LoaderCircle
         : active
           ? AudioLines
           : Mic;
-  const label =
+  const label = phase === "paused" ? "Resume voice typing" :
+    phase === "reconnecting" ? "Reconnecting · Turn off voice typing" :
     mode === "off"
       ? "Enable voice typing"
       : phase === "writing"
@@ -315,12 +503,16 @@ export function Voice({ e }: { e: Editor }) {
               e.message(
                 "Select a photo, note or text, or drag an empty area to dictate.",
               );
-          } else choose("off");
+          } else if (phase === "paused") retry(n => n + 1);
+          else {
+            stopLive.current?.();
+            choose("off");
+          }
         }}
       >
         <Icon
           className={
-            phase === "writing" || phase === "starting" ? s.syncBusy : undefined
+            busy ? s.syncBusy : undefined
           }
         />
       </button>
@@ -329,7 +521,9 @@ export function Voice({ e }: { e: Editor }) {
           <strong>Type by speaking</strong>
           <p>
             Listen automatically when you select a photo, note, text or empty
-            area. Audio goes to Gemini as you speak, or as clips if live voice is unavailable.
+            area. {liveEnabled
+              ? "Audio goes to Gemini as you speak, or as clips if live voice is unavailable. Free-tier audio may be reviewed by Google; avoid sensitive information."
+              : "Audio goes to Gemini as clips."}
           </p>
           <div>
             <button onClick={() => choose("off")}>Turn off</button>

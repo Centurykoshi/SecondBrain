@@ -282,3 +282,21 @@
     grid-area: 1/2;
   }
 }
+.specimen {
+  background: var(--workspace);
+  color: var(--canvas-ink);
+  border-radius: 10px;
+  padding: 12px 6px;
+  margin: 10px 0;
+  font-size: 30px;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.useFont {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  color: var(--muted);
+  font-size: 13px;
+}
+.useFont input { accent-color: var(--blue); }

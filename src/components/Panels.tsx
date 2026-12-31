@@ -1,4 +1,5 @@
 import { restoreVoiceDraft } from "../features/liveDraft";
+import { FontPicker } from "./FontPicker";
 import {Appearance, ColorField} from "./Appearance";
 import {isDark} from "../editor/appearance";
 import { useState, useEffect, useLayoutEffect, useRef, type CSSProperties } from "react";
@@ -316,9 +317,7 @@ function Styles({ e }: Props) {
           <div className={s.divider} />
           {text ? (
             <>
-              <Choice
-                label="Font"
-                options={["Arial", "Georgia", "monospace", "cursive"] as const}
+              <FontPicker compact
                 value={st.font}
                 on={(font) => update({ font })}
               />
@@ -669,7 +668,10 @@ function SettingsPanel({ e }: Props) {
             <button
               key={title}
               aria-pressed={title === tab}
-              onClick={() => setTab(title)}
+              onClick={(event) => {
+                event.currentTarget.closest("nav")?.parentElement?.scrollTo(0, 0);
+                setTab(title);
+              }}
             >
               <Icon />
               {title}

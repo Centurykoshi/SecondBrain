@@ -91,6 +91,8 @@ export class Cloud extends Local {
     if (method === "GET") this.ensureOpen();
     if (r.status === 401)
       throw new SyncError("Session expired · Sign in again");
+    if (r.status === 503 && method === "PUT")
+      throw new SyncError("Image sync paused · Saved locally · Retry");
     if (r.status === 413)
       throw new SyncError("Sync limit reached · Saved locally");
     if (!r.ok && !(repair && (r.status === 409 || r.status === 422)))

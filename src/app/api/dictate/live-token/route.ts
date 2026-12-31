@@ -1,4 +1,7 @@
 import { isIP } from "node:net";
+import { auth, url } from "../../../../server/auth";
+import { protectedPreview, productionRollout, ownerMayDictate } from "../../../../server/live-policy";
+import { reserveLiveLease } from "../../../../server/live-quota";
 
 const LIVE_MODEL = "models/gemini-transcribe-live-1";
 const headers = { "Cache-Control": "private, no-store" };
@@ -6,13 +9,6 @@ const json = (body: object, status = 200) => Response.json(body, { status, heade
 const attempts = new Map<string, number[]>();
 let total: number[] = [];
 const limits = { perMinute: 3, perTenMinutes: 8, globalTenMinutes: 24 };
-
-// A live token is never minted by the production app. The designated preview
-// must also have Vercel Deployment Protection enabled before it is shared.
-function enabled() {
-  return process.env.VERCEL_ENV === "preview" &&
-    process.env.VERCEL_GIT_COMMIT_REF === "preview/voice-notes";
-}
 
 function issue(error: string, status: number, phase: string) {
   // Operational diagnostics are categorical only: never log request headers,
@@ -26,6 +22,14 @@ function allowedOrigin(req: Request) {
   if (!origin) return false;
   // Vercel's internal Request URL can differ from the public HTTPS hostname.
   // Only trust deployment-provided hostnames, never forwarded request headers.
+  if (productionRollout()) {
+    if (!url) return false;
+    try {
+      const canonical = new URL(url);
+      return canonical.protocol === "https:" && origin === canonical.origin;
+    }
+    catch { return false; }
+  }
   const configured = [process.env.VERCEL_URL, process.env.VERCEL_BRANCH_URL]
     .filter((host): host is string => !!host)
     .map(host => `https://${host}`);
@@ -56,7 +60,8 @@ async function emptyBody(req: Request) {
 }
 
 export async function POST(req: Request) {
-  if (!enabled()) return issue("Live voice typing is not enabled here.", 404, "preview-disabled");
+  const preview = protectedPreview(), production = productionRollout();
+  if (!preview && !production) return issue("Live voice typing is not enabled here.", 404, "live-disabled");
   if (!allowedOrigin(req))
     return issue("Invalid live voice request.", 403, "origin");
   if (req.headers.get("x-live-dictation") !== "1" ||
@@ -64,20 +69,38 @@ export async function POST(req: Request) {
     return issue("Invalid live voice request.", 403, "header");
   if (!(await emptyBody(req)))
     return issue("Invalid live voice request.", 403, "body");
+  let owner: string | undefined;
+  if (production) {
+    if (!auth) return issue("Live voice typing is unavailable.", 503, "auth-unavailable");
+    try { owner = (await auth.api.getSession({ headers: req.headers }))?.user.id; }
+    catch { return issue("Live voice typing is unavailable.", 503, "auth-unavailable"); }
+    if (!ownerMayDictate(owner)) return issue("Live voice typing is unavailable.", 403, "account-ineligible");
+  }
   const key = process.env.GEMINI_API_KEY;
   if (!key) return issue("Live voice typing is not configured.", 503, "key-missing");
+  if (production && owner) {
+    try {
+      if (!reserveLiveLease(owner, req))
+        return issue("Live voice limit reached. Wait and try again.", 429, "local-limit");
+    } catch {
+      return issue("Live voice typing is unavailable.", 503, "quota-unavailable");
+    }
+  }
   const now = Date.now();
-  const rawIP = req.headers.get("x-real-ip") || "";
-  const ip = isIP(rawIP) ? rawIP : "unknown";
-  for (const [client, stamps] of attempts)
-    if (stamps.every(t => now - t >= 600000)) attempts.delete(client);
-  const recent = (attempts.get(ip) ?? []).filter(t => now - t < 600000);
-  total = total.filter(t => now - t < 600000);
-  if (recent.length >= limits.perTenMinutes ||
-      recent.filter(t => now - t < 60000).length >= limits.perMinute ||
-      total.length >= limits.globalTenMinutes || attempts.size > 500)
-    return issue("Live voice limit reached. Wait and try again.", 429, "local-limit");
-  attempts.set(ip, [...recent, now]); total.push(now);
+  const tokenLifetime = production ? 150000 : 600000;
+  if (preview) {
+    const rawIP = req.headers.get("x-real-ip") || "";
+    const ip = isIP(rawIP) ? rawIP : "unknown";
+    for (const [client, stamps] of attempts)
+      if (stamps.every(t => now - t >= 600000)) attempts.delete(client);
+    const recent = (attempts.get(ip) ?? []).filter(t => now - t < 600000);
+    total = total.filter(t => now - t < 600000);
+    if (recent.length >= limits.perTenMinutes ||
+        recent.filter(t => now - t < 60000).length >= limits.perMinute ||
+        total.length >= limits.globalTenMinutes || attempts.size > 500)
+      return issue("Live voice limit reached. Wait and try again.", 429, "local-limit");
+    attempts.set(ip, [...recent, now]); total.push(now);
+  }
   try {
     const res = await fetch("https://generativelanguage.googleapis.com/v1beta/auth_tokens", {
       method: "POST",
@@ -86,8 +109,8 @@ export async function POST(req: Request) {
       cache: "no-store",
       body: JSON.stringify({
         uses: 1,
-        newSessionExpireTime: new Date(now + 60000).toISOString(),
-        expireTime: new Date(now + 600000).toISOString(),
+        newSessionExpireTime: new Date(now + (production ? 30000 : 60000)).toISOString(),
+        expireTime: new Date(now + tokenLifetime).toISOString(),
         bidiGenerateContentSetup: {
           model: LIVE_MODEL,
           generationConfig: { responseModalities: ["TEXT"] },
@@ -100,7 +123,7 @@ export async function POST(req: Request) {
     const data = await res.json();
     if (typeof data.name !== "string" || !data.name.startsWith("auth_tokens/") || data.name.length > 8192)
       return issue("Live voice typing is unavailable.", 503, "provider-response");
-    return json({ token: data.name, expiresAt: now + 600000 });
+    return json({ token: data.name, expiresAt: now + tokenLifetime });
   } catch {
     return issue("Live voice typing is unavailable.", 503, "provider-network");
   }

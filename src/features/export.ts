@@ -23,7 +23,9 @@ export const initial = {
   shadows: true,
   format: "PNG",
 };
-export type Options = typeof initial;
+export type Options = typeof initial & {
+  patternStyle?: ReturnType<typeof import("../editor/appearance").patternStyle>;
+};
 export function compose(
   canvas: HTMLCanvasElement,
   r: Rect,
@@ -59,7 +61,7 @@ export function compose(
   c.beginPath();
   c.rect(r.x, r.y, r.w, r.h);
   c.clip();
-  texture(c, r, o.texture, z);
+  texture(c, r, o.texture, z, o.patternStyle, false);
   return { c, z: z * k };
 }
 export function blob(canvas: HTMLCanvasElement, format = "PNG") {

@@ -90,12 +90,14 @@ const tools = [
 ] as const;
 export default function Workspace({
   account,
+  liveVoiceEnabled = false,
   accountsEnabled = false,
   deviceMode = false,
   googleEnabled = false,
   initialGoogleError = false,
 }: {
   account?: Account;
+  liveVoiceEnabled?: boolean;
   accountsEnabled?: boolean;
   deviceMode?: boolean;
   googleEnabled?: boolean;
@@ -123,6 +125,16 @@ export default function Workspace({
       ),
     [e],
   );
+  useLayoutEffect(() => {
+    let mounted = true;
+    void document.fonts.load('24px "Koshi Ink"').then(() => {
+      if (mounted) {
+        e.layer = undefined;
+        e.invalidate();
+      }
+    }).catch(() => {});
+    return () => { mounted = false; };
+  }, [e]);
   const [googleError, setGoogleError] = useState(initialGoogleError);
   const checkedGoogleResult = useRef(false);
   useLayoutEffect(() => {
@@ -154,6 +166,8 @@ export default function Workspace({
   const focused = u.focusMode && !popup && !showStyles;
   const sidebar = u.sidebar && !focused;
   const walking = !!e.walking;
+  const menuFont = e.prefs.fontInMenus ? e.prefs.writingFont ?? "Koshi Ink" : undefined;
+  const monolineMenus = menuFont === "Koshi Ink";
   useLayoutEffect(() => {
     e.resizeView();
   }, [e, sidebar, walking]);
@@ -162,8 +176,14 @@ export default function Workspace({
     <MotionConfig reducedMotion={e.reduce ? "always" : "user"}>
       <main
         style={
-          chrome(e.prefs,dark) as React.CSSProperties
+          {
+            ...chrome(e.prefs, dark),
+            fontFamily: monolineMenus
+              ? '"Koshi Ink", Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif'
+              : menuFont,
+          } as React.CSSProperties
         }
+        data-monoline-menus={monolineMenus || undefined}
         className={s.board + " " + (dark ? s.dark : "")}
         onPointerDown={(ev) => {
           if (
@@ -270,7 +290,7 @@ export default function Workspace({
                   </div>
                 )}
               </div>
-              <Voice e={e} />
+              <Voice e={e} liveEnabled={liveVoiceEnabled} />
               <SaveStatus e={e} />
               <button
                 className={s.share + " " + s.blue}

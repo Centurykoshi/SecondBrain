@@ -39,8 +39,8 @@ export function baseColor(p: Settings, dark: boolean) {
 export function patternStyle(p: Settings, bg: string) {
   const kind = patternFor(p),
     dark = isDark(bg);
-  const color = p.patternColor ?? (dark ? "#d6e0f6" : "#334560");
-  const opacity = p.patternOpacity ?? (kind === "Dots" ? 32 : 18);
+  const color = p.patternColor ?? (kind === "Notebook" ? (dark ? "#abd4ff" : "#3869a5") : dark ? "#d6e0f6" : "#334560");
+  const opacity = p.patternOpacity ?? (kind === "Dots" ? 32 : kind === "Notebook" ? 24 : 22);
   return {
     kind,
     color,
@@ -56,7 +56,10 @@ export function chrome(p: Settings, dark: boolean) {
   // Use the canvas hue but keep the selected light/dark interface legible.
   const surface = mix(dark ? "#202125" : "#ffffff", tone, dark ? 0.23 : 0.26);
   const ink = dark ? "#f6f7fa" : "#191b21";
-  const muted = mix(surface, ink, 0.72);
+  // A fine single-stroke face needs a little more text contrast, only
+  // when the user enables Koshi Ink menus. Keep other themes/roles as-is.
+  const monolineMenus = p.fontInMenus && (p.writingFont ?? "Koshi Ink") === "Koshi Ink";
+  const muted = mix(surface, ink, monolineMenus ? 0.9 : 0.72);
   return {
     "--workspace": bg,
     "--blue": p.accent,

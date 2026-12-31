@@ -1,8 +1,8 @@
 import {
   downloadImage,
-  uploadImage,
+  uploadPart,
   isCloudImage,
-  locator,
+  rawLocator,
 } from "./cloudinary";
 import { AwsClient } from "aws4fetch";
 import { createHash } from "node:crypto";
@@ -36,6 +36,8 @@ export async function readPart(owner: string, digest: string) {
   let bytes = rows[0].payload;
   if (isCloudImage(bytes, rows[0].bytes)) {
     bytes = await downloadImage(owner, digest);
+  } else if (bytes?.equals(rawLocator(rows[0].bytes))) {
+    bytes = await downloadImage(owner, digest, "raw");
   } else if (!bytes) {
     if (!r2) throw Error("Missing storage configuration");
     const result = await r2.fetch(path(owner, digest));
@@ -68,7 +70,7 @@ export async function writePart(owner: string, digest: string, data: Buffer) {
       [owner, digest],
     );
     if (!found.rowCount) {
-      let payload: Buffer | null = data;
+      let payload: Buffer;
       if (!r2) {
         const used = await db.query(
           "select coalesce(sum(bytes),0) as total from sb_part where owner_id=$1 and payload is not null",
@@ -77,19 +79,11 @@ export async function writePart(owner: string, digest: string, data: Buffer) {
         if (Number(used.rows[0].total) + data.length > 100 * 1024 * 1024)
           return new Response(null, { status: 413 });
       }
-      const uploaded = await uploadImage(owner, digest, data).catch(() => {
-        console.warn("Cloudinary upload failed. Using existing media storage.");
-        return false;
-      });
-      if (uploaded) {
-        payload = locator;
-      } else if (r2) {
-        payload = null;
-        const result = await r2.fetch(path(owner, digest), {
-          method: "PUT",
-          body: new Uint8Array(data),
-        });
-        if (!result.ok) throw Error("Storage failed");
+      try {
+        payload = await uploadPart(owner, digest, data);
+      } catch {
+        console.warn("Cloudinary unavailable. Media sync paused.");
+        return new Response(null, { status: 503 });
       }
       await db.query(
         "insert into sb_part(owner_id,digest,bytes,payload) values ($1,$2,$3,$4)",
