@@ -19,13 +19,19 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - run: npx next typegen
       - run: npm run typecheck
       - run: npx eslint src/features/voiceAudio.ts src/features/dictation.ts src/components/Voice.tsx src/features/liveTranscription.ts
       - run: npm test
+        if: ${{ !cancelled() }}
       - run: npm run build
+        if: ${{ !cancelled() }}
       - run: npx playwright install chromium
+        if: ${{ !cancelled() }}
       - run: npx playwright test voice-stream.spec.ts
+        if: ${{ !cancelled() }}
         env:
           VERCEL_ENV: preview
           VERCEL_GIT_COMMIT_REF: preview/voice-notes
       - run: npx playwright test 'voice\.spec\.ts'
+        if: ${{ !cancelled() }}

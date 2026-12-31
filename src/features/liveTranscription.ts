@@ -11,7 +11,7 @@ const setup = { setup: {
 type Callbacks = {
   interim: (text: string, activity: number) => void;
   final: (text: string, endedActivity?: number) => void;
-  failed: () => void;
+  failed: (unsent?: Int16Array[]) => void;
   expiring: () => void;
 };
 
@@ -155,6 +155,10 @@ export class LiveTranscription {
       for (const byte of bytes) binary += String.fromCharCode(byte);
       if (this.send({ audio: { data: btoa(binary), mimeType: "audio/pcm;rate=16000" } }))
         this.streamOpen = this.sentAudio = true;
+      else {
+        this.frames.unshift(...packet);
+        return;
+      }
     }
   }
 
@@ -222,8 +226,9 @@ export class LiveTranscription {
     void this.pendingMessages.then(() => {
       if (this.closed) return;
       const report = !this.ending;
+      const unsent = this.frames;
       this.stop();
-      if (report) this.callbacks.failed();
+      if (report) this.callbacks.failed(unsent);
     });
   }
   stop() {

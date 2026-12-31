@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from "react";
 import { Mic, MicOff, AudioLines, LoaderCircle } from "lucide-react";
 import type { Editor } from "../editor/Editor";
 import { destination, phrases, wave } from "../features/dictation";
-import { ClipQueue, PendingAudio } from "../features/voiceAudio";
+import { Activity, ClipQueue, PendingAudio } from "../features/voiceAudio";
 import { LiveTranscription } from "../features/liveTranscription";
 import { liveDestination } from "../features/liveDestination";
 import s from "./Board.module.css";
@@ -95,6 +95,20 @@ export function Voice({ e, liveEnabled = false }: { e: Editor; liveEnabled?: boo
       node: AudioWorkletNode | undefined;
     const clips = new ClipQueue();
     const waiting = new PendingAudio();
+    const input = new Activity();
+    let lastSpeech = performance.now();
+    let idleTimer: number | undefined;
+    function checkIdle() {
+      if (closed || stopping) return;
+      const left = 120000 - (performance.now() - lastSpeech);
+      if (left > 0) {
+        idleTimer = window.setTimeout(checkIdle, left);
+        return;
+      }
+      dispose(false, true);
+      setPhase("paused");
+      e.message("Voice paused after two minutes of silence. Tap the mic to resume.");
+    }
     let writing = false, retries = 0, stopping = false, rotating = false;
     let pump: number | undefined;
     const valid = () => !discard && epoch === generation.current &&
@@ -181,6 +195,7 @@ export function Voice({ e, liveEnabled = false }: { e: Editor; liveEnabled?: boo
       if (release && liveDrain.current === ownDrain) liveDrain.current = undefined;
       discard = cancel;
       window.clearTimeout(pump);
+      window.clearTimeout(idleTimer);
       waiting.clear();
       window.clearTimeout(reconnectTimer);
       window.clearTimeout(timer);
@@ -245,6 +260,7 @@ export function Voice({ e, liveEnabled = false }: { e: Editor; liveEnabled?: boo
     }
     window.addEventListener("keydown", cancel, true);
     function deliver(frame: Int16Array) {
+      if (input.detect(frame)) lastSpeech = performance.now();
       if (!live) detector.push(frame);
       else if (liveReady && live.accepting && !waiting.size) live.push(frame);
       else if (!waiting.add(frame)) {
@@ -259,7 +275,9 @@ export function Voice({ e, liveEnabled = false }: { e: Editor; liveEnabled?: boo
       if (!live) {
         while (waiting.size && !closed) for (const frame of waiting.take()) detector.push(frame);
       } else if (liveReady && live.accepting) {
-        for (const frame of waiting.take()) live.push(frame);
+        const next = waiting.take();
+        while (next.length && live.accepting) live.push(next.shift()!);
+        if (next.length) waiting.prepend(next);
       } else return;
       if (waiting.size) pump = window.setTimeout(flushWaiting, 20);
       else if (stopping) dispose(false, true);
@@ -311,9 +329,10 @@ export function Voice({ e, liveEnabled = false }: { e: Editor; liveEnabled?: boo
           if (live === candidate && liveValid() && !liveWrite.final(text, endedActivity))
             fail("Text changed while dictating. Select it again to resume.");
         },
-        failed() {
+        failed(unsent = []) {
           if (closed || live !== candidate) return;
           if (stopping) { liveReady = false; dispose(false, true); return; }
+          if (!waiting.prepend(unsent)) { reconnect(true); return; }
           if (!recovery && !candidate.sentAudio) { batchFallback(); return; }
           liveWrite.restart();
           reconnect();
@@ -387,6 +406,8 @@ export function Voice({ e, liveEnabled = false }: { e: Editor; liveEnabled?: boo
         stream.getAudioTracks()[0].onended = () => {
           if (!closed && !stopping) fail("Microphone disconnected.");
         };
+        lastSpeech = performance.now();
+        checkIdle();
         // Capture first so speech during token setup is available in either mode.
         if (liveEnabled) void connectLive(false);
         else setPhase("listening");

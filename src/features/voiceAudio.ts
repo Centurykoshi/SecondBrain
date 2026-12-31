@@ -37,6 +37,11 @@ export class PendingAudio {
     this.frames.push(frame);
     return true;
   }
+  prepend(frames: Int16Array[]) {
+    if (this.size + frames.length > 1500) return false;
+    this.frames.unshift(...frames);
+    return true;
+  }
   take() { return this.frames.splice(0, 3); }
   clear() { this.frames = []; }
 }

@@ -39,10 +39,11 @@ export function phrases(send: (frames: Int16Array[]) => void) {
     speech = 0,
     quiet = 0;
   function flush() {
-    if (speech >= 6) send(frames);
+    const ready = speech >= 6 ? frames : undefined;
     frames = [];
     speech = quiet = 0;
     activity.end();
+    if (ready) send(ready);
   }
   return {
     flush,
