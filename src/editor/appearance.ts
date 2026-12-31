@@ -40,13 +40,12 @@ export function patternStyle(p: Settings, bg: string) {
   const kind = patternFor(p),
     dark = isDark(bg);
   const color = p.patternColor ?? (kind === "Notebook" ? (dark ? "#abd4ff" : "#3869a5") : dark ? "#d6e0f6" : "#334560");
-  const opacity = p.patternOpacity ?? (kind === "Dots" ? 32 : kind === "Notebook" ? 29 : 22);
+  const opacity = p.patternOpacity ?? (kind === "Dots" ? 32 : kind === "Notebook" ? 24 : 22);
   return {
     kind,
     color,
     opacity,
     ink: mix(bg, color, opacity / 100),
-    margin: mix(bg, dark ? "#f4a69e" : "#c45555", Math.min(.85,opacity / 75)),
     spacing: p.patternSpacing ?? (kind === "Notebook" ? 32 : 20),
     size: p.patternSize ?? 2,
   };

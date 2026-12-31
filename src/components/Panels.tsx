@@ -675,7 +675,7 @@ function SettingsPanel({ e }: Props) {
             </button>
           ))}
         </nav>
-        <section key={tab} data-appearance={tab==="Appearance"}>
+        <section key={tab}>
           <h2>{tab}</h2>
           {tab === "Appearance" && <Appearance e={e}/>}
           {tab === "Canvas" && (

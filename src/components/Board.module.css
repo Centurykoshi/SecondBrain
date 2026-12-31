@@ -1374,53 +1374,36 @@
   font-weight: 600;
 }
 .prefLayout {
-  height:calc(100% - 68px);
-  display:flex;
-  flex-direction:column;
+  display: grid;
+  grid-template-columns: 212px minmax(0, 690px);
+  gap: clamp(36px, 6vw, 100px);
+  justify-content: center;
+  height: calc(100% - 68px);
+  padding: 0 4vw;
 }
-.prefLayout nav{
-  position:absolute;
-  top:14px;
-  left:50%;
-  transform:translateX(-50%);
-  display:flex;
-  gap:4px;
-  align-items:center;
+.prefLayout nav {
+  padding-top: 48px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
 }
-.board .preferences nav button{
-  font-size:14px;
-  font-weight:500;
-  height:40px;
-  gap:8px;
-  padding:0 14px;
-  color:var(--muted);
-  border-radius:10px;
+.board .preferences nav button {
+  justify-content: flex-start;
+  height: 42px;
+  padding: 0 14px;
+  gap: 12px;
 }
-.preferences nav svg{width:16px;height:16px}
-.board .preferences nav button[aria-pressed="true"]{
-  background:color-mix(in srgb,var(--accent) 10%,transparent);
-  color:var(--accent-ink);
-  font-weight:600;
+.board .preferences nav button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--accent) 11%, transparent);
+  color: var(--accent-ink);
+  font-weight: 600;
 }
-.prefLayout section{
-  min-width:0;
-  overflow:auto;
-  overscroll-behavior:contain;
-  scrollbar-width:thin;
-  padding:clamp(22px,4.2vh,52px) max(5vw,calc((100% - 690px)/2)) 55px;
-}
-.prefLayout section[data-appearance=true]{
-  padding-inline:max(5vw,calc((100% - 1060px)/2));
-}
-@media(max-width:1000px){
-  .prefLayout nav{
-    position:static;
-    transform:none;
-    justify-content:center;
-    flex:none;
-    padding:8px;
-    border-bottom:1px solid var(--panel-line);
-  }
+.prefLayout section {
+  min-width: 0;
+  overflow: auto;
+  padding: 44px 10px 60px;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
 }
 .prefLayout h2 {
   font-size: 29px;
@@ -1499,11 +1482,11 @@
   box-shadow: inset 0 0 0 1px var(--line);
   overflow: hidden;
 }
-.board .prefLayout :is(.themeChoices, .paperChoices) button[aria-pressed="true"] span {
+.board .prefLayout button[aria-pressed="true"] span {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
-.prefLayout :is(.themeChoices, .paperChoices) button:hover span {
+.prefLayout button:hover span {
   box-shadow: inset 0 0 0 2px var(--muted);
 }
 .themeChoices span {
@@ -1628,7 +1611,7 @@
     gap: 7px;
     padding: 0 10px;
   }
-  .prefLayout section, .prefLayout section[data-appearance=true] {
+  .prefLayout section {
     width: 100%;
     padding: 24px 20px 48px;
   }

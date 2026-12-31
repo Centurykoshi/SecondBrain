@@ -15,7 +15,7 @@ export function texture(
   r: Rect,
   kind: string,
   z: number,
-  style?: { ink: string; spacing: number; size: number; margin?: string },
+  style?: { ink: string; spacing: number; size: number },
   adaptive = true,
 ) {
   if (kind !== "Dots" && kind !== "Squares" && kind !== "Notebook") return;
@@ -31,10 +31,25 @@ export function texture(
   c.save();
   c.strokeStyle = c.fillStyle =
     style?.ink ?? (ruled ? "#4e89c34d" : "#8290a33a");
-  c.lineWidth = ((ruled ? 0.85 : 0.78) * fine) / scale;
+  c.lineWidth = ((ruled ? 0.76 : 0.78) * fine) / scale;
   const startX = first(r.x, step),
     startY = first(r.y, step);
   const radius = ((style?.size ?? 1.8) * 0.5 * fine) / scale;
+  // Keep one family of notebook rules. Skip rows only at distant zoom
+  // so the ruling stays attached to the writing without filling in between.
+  if (ruled) {
+    const gap = spacing * 2 ** Math.max(0, Math.ceil(Math.log2(8 / (spacing * scale))));
+    const transform = c.getTransform();
+    c.beginPath();
+    for (let y = first(r.y, gap); y <= bottom; y += gap) {
+      const row = (Math.floor(y * transform.d + transform.f) + 0.5 - transform.f) / transform.d;
+      c.moveTo(r.x, row);
+      c.lineTo(right, row);
+    }
+    c.stroke();
+    c.restore();
+    return;
+  }
   for (const minor of [false, true]) {
     if (minor && fade === 0) break;
     c.globalAlpha = alpha * (minor ? fade : 1);
@@ -56,34 +71,16 @@ export function texture(
       }
     } else {
       c.beginPath();
-      if (!ruled)
-        for (let x = startX + offset; x <= right; x += step) {
-          c.moveTo(x, r.y);
-          c.lineTo(x, bottom);
-        }
+      for (let x = startX + offset; x <= right; x += step) {
+        c.moveTo(x, r.y);
+        c.lineTo(x, bottom);
+      }
       for (let y = startY + offset; y <= bottom; y += step) {
         c.moveTo(r.x, y);
         c.lineTo(right, y);
       }
       c.stroke();
     }
-  }
-  if (ruled) {
-    // A printed margin is attached to the sheet, independent of the camera.
-    const width = spacing * 24;
-    c.strokeStyle = style?.margin ?? "#ca685e66";
-    c.globalAlpha = alpha * Math.min(1, scale * 6);
-    c.lineWidth = (1.05 * fine) / scale;
-    c.beginPath();
-    for (
-      let x = first(r.x - spacing * 2, width) + spacing * 2;
-      x <= right;
-      x += width
-    ) {
-      c.moveTo(x, r.y);
-      c.lineTo(x, bottom);
-    }
-    c.stroke();
   }
   c.restore();
 }

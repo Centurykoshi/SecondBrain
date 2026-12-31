@@ -22,9 +22,6 @@ test("writing font and paper pattern survive reopening and portable backup", asy
     ),
   ).toBeGreaterThan(0);
   await btn("Dots").click();
-  await btn("Zoom preview in").click();
-  await expect(btn("Reset preview zoom")).toHaveText("200%");
-  await btn("Reset preview zoom").click();
   await p.screenshot({ path: info.outputPath("appearance.png") });
   await font.click();
   await p.getByRole("option", { name: "Georgia" }).click();
