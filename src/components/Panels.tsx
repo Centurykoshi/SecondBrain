@@ -1,4 +1,5 @@
 import { restoreVoiceDraft } from "../features/liveDraft";
+import { fonts } from "../editor/model";
 import {Appearance, ColorField} from "./Appearance";
 import {isDark} from "../editor/appearance";
 import { useState, useEffect, useLayoutEffect, useRef, type CSSProperties } from "react";
@@ -318,7 +319,7 @@ function Styles({ e }: Props) {
             <>
               <Choice
                 label="Font"
-                options={["Arial", "Georgia", "monospace", "cursive"] as const}
+                options={fonts}
                 value={st.font}
                 on={(font) => update({ font })}
               />

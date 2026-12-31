@@ -1273,6 +1273,8 @@ export class View extends Document {
               width: Math.max(1, Math.round(r.w * scale)),
               height: Math.max(1, Math.round(r.h * scale)),
               background: this.bg,
+              texture: patternStyle(this.prefs, this.bg).kind,
+              patternStyle: patternStyle(this.prefs, this.bg),
             };
         if (mode === "copy") o.format = "PNG";
         const result = await renderExport(

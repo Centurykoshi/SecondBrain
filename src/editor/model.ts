@@ -86,13 +86,14 @@ const photo = z.object({
     (r) => r.x >= 0 && r.y >= 0 && r.x + r.w <= 1.00001 && r.y + r.h <= 1.00001,
   ),
 });
+export const fonts = ["Koshi Ink", "Arial", "Georgia", "Verdana", "Trebuchet MS", "monospace", "cursive"] as const;
 const style = z.object({
   color,
   opacity: unit,
   width: z.number().positive().max(100),
   fill: z.enum(["None", "White", "Solid", "Pattern"]),
   dash: z.enum(["Draw", "Dashed", "Dotted", "Solid"]),
-  font: z.enum(["Arial", "Georgia", "monospace", "cursive"]),
+  font: z.enum(fonts),
   fontSize: z.number().min(6).max(500),
   bold: flag,
   italic: flag,
@@ -113,7 +114,7 @@ export const defaults: Style = {
   width: 3,
   fill: "None",
   dash: "Draw",
-  font: "Arial",
+  font: "Koshi Ink",
   fontSize: 24,
   bold: false,
   italic: false,
@@ -280,6 +281,15 @@ export const boardSchema = z
     name: z.string().max(150),
     project: z.string().trim().min(1).max(80).optional(),
     labelColor: color.optional(),
+    surface: z.object({
+      paper: z.enum(papers),
+      background: color,
+      pattern: z.enum(["Plain","Dots","Squares","Notebook"]),
+      patternColor: color.optional(),
+      patternSpacing: z.number().min(12).max(54).optional(),
+      patternOpacity: z.number().min(4).max(100).optional(),
+      patternSize: z.number().min(1).max(6).optional(),
+    }).strict().optional(),
     paperTrail: z
       .array(trailItemSchema)
       .max(500)
@@ -345,6 +355,8 @@ export type Settings = {
   patternOpacity?: number;
   patternSize?: number;
   panelTint?: string;
+  writingFont?: Style["font"];
+  fontInMenus?: boolean;
   zoomSpeed: number;
   trackpad: boolean;
   snap: boolean;

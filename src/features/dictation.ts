@@ -113,7 +113,7 @@ export function destination(e: Editor, target: Shape) {
             "text",
             { x: x + w * 0.08, y, w: w * 0.84, h: 1 },
             {
-              ...defaults,
+              ...defaults, font: e.prefs.writingFont ?? defaults.font,
               color: "#ffffff",
               fontSize: size,
               bold: true,

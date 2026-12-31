@@ -125,6 +125,16 @@ export default function Workspace({
       ),
     [e],
   );
+  useLayoutEffect(() => {
+    let mounted = true;
+    void document.fonts.load('24px "Koshi Ink"').then(() => {
+      if (mounted) {
+        e.layer = undefined;
+        e.invalidate();
+      }
+    }).catch(() => {});
+    return () => { mounted = false; };
+  }, [e]);
   const [googleError, setGoogleError] = useState(initialGoogleError);
   const checkedGoogleResult = useRef(false);
   useLayoutEffect(() => {
@@ -164,7 +174,7 @@ export default function Workspace({
     <MotionConfig reducedMotion={e.reduce ? "always" : "user"}>
       <main
         style={
-          chrome(e.prefs,dark) as React.CSSProperties
+          {...chrome(e.prefs,dark), fontFamily: e.prefs.fontInMenus ? e.prefs.writingFont : undefined} as React.CSSProperties
         }
         className={s.board + " " + (dark ? s.dark : "")}
         onPointerDown={(ev) => {

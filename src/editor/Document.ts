@@ -1,6 +1,7 @@
 import { createStore } from "zustand/vanilla";
 import { Local } from "../storage/local";
 import {
+  fonts,
   camera,
   settings,
   natural,
@@ -20,6 +21,13 @@ import {
   type Tool,
 } from "./model";
 import { bounds, union, absolute, pathShape, Index, clones } from "./geometry";
+
+import { patternFor } from "./appearance";
+
+function surface(p: Settings) {
+  const {paper, background, patternColor, patternSpacing, patternOpacity, patternSize} = p;
+  return {paper, background, pattern: patternFor(p), patternColor, patternSpacing, patternOpacity, patternSize};
+}
 
 type Snapshot = { board: Board; page: string; ids: Set<string> };
 type UI = {
@@ -220,8 +228,19 @@ export class Document {
   }
   pref(p: Partial<Settings>) {
     this.prefs = { ...this.prefs, ...p };
+    if (p.writingFont || "fontInMenus" in p) {
+      if (p.writingFont) this.prefs.style = {...this.prefs.style, font: p.writingFont};
+      try {
+        localStorage.setItem("second-brain:fonts-v1", JSON.stringify({
+          font: this.prefs.writingFont ?? "Koshi Ink", menus: !!this.prefs.fontInMenus,
+        }));
+      } catch {}
+    }
+    const paper = surface(this.prefs);
+    const changed = Object.keys(paper).some(key => key in p);
+    if (changed) this.board = {...this.board, surface: paper};
     this.refresh();
-    this.schedule();
+    this.schedule(changed);
   }
   schedule(doc = false) {
     if (!this.ready || this.repo?.volatile) return;
@@ -278,6 +297,18 @@ export class Document {
       this.board.pages.find((p) => !p.deleted)!.id;
     this.cameras = saved?.cameras || {};
     this.prefs = { ...this.prefs, ...saved?.settings };
+    // Explicitly clear absent optional fields when another device reset them.
+    if (this.board.surface) Object.assign(this.prefs, surface({...settings(), ...this.board.surface}));
+    let font = this.prefs.writingFont ?? "Koshi Ink";
+    try {
+      const choice = JSON.parse(localStorage.getItem("second-brain:fonts-v1") || "null");
+      if (fonts.includes(choice?.font)) {
+        font = choice.font;
+        this.prefs.fontInMenus = choice.menus === true;
+      }
+    } catch {}
+    this.prefs.writingFont = font;
+    this.prefs.style = {...this.prefs.style, font};
     // Older saved sessions predate input stabilization and remain Off.
     if (saved && saved.settings?.stabilization === undefined) this.prefs.stabilization = 0;
     // Update the old factory preset once. Never change a photo already on a board.
@@ -492,7 +523,7 @@ export class Document {
     if (!prev) return;
     (redo ? this.past : this.future).push(this.snapshot());
     this.lastChange = "";
-    this.board = prev.board;
+    this.board = {...prev.board, surface: this.board.surface};
     this.pid = prev.page;
     this.ids = prev.ids;
     this.rebuild();

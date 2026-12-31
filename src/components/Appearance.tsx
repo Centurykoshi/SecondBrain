@@ -12,6 +12,7 @@ import {
   FileText,
   SlidersHorizontal,
 } from "lucide-react";
+import { fonts } from "../editor/model";
 import type { Editor } from "../editor/Editor";
 import { isDark, patternStyle, patterns } from "../editor/appearance";
 import s from "./Appearance.module.css";
@@ -247,6 +248,22 @@ export function Appearance({ e }: { e: Editor }) {
         </div>
       </div>
       <div className={s.row}>
+        <strong id="font-label">Default font</strong>
+        <select aria-labelledby="font-label" className={s.fontSelect}
+          value={p.writingFont ?? "Koshi Ink"}
+          onChange={ev => e.pref({writingFont: fonts[ev.target.selectedIndex]})}>
+          {fonts.map(f => <option key={f} style={{fontFamily:f}}>{f}</option>)}
+        </select>
+      </div>
+      <div className={s.specimen} style={{fontFamily:p.writingFont ?? "Koshi Ink"}}>
+        A place for ideas
+      </div>
+      <label className={s.useFont}>
+        Use this font in menus too
+        <input type="checkbox" checked={!!p.fontInMenus}
+          onChange={ev => e.pref({fontInMenus:ev.target.checked})}/>
+      </label>
+      <div className={s.row}>
         <strong>Pattern</strong>
         <div className={s.mode}>
           {patterns.map((kind) => (
@@ -361,6 +378,8 @@ export function Appearance({ e }: { e: Editor }) {
         className={s.reset}
         onClick={() =>
           e.pref({
+            writingFont: "Koshi Ink",
+            fontInMenus: false,
             theme: "System",
             paper: "Off-white",
             background: "#fbf6ee",

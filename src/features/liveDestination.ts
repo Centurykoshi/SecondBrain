@@ -79,7 +79,7 @@ export function liveDestination(e: Editor, target: Shape) {
       const { x, y, w, h, rotation } = current;
       const size = Math.min(42, Math.max(8, Math.min(w, h) * 0.073));
       tentativeCaption ??= shape("text", { x: x + w * 0.08, y, w: w * 0.84, h: 1 },
-        { ...defaults, color: "#ffffff", fontSize: size, bold: true, align: "center" });
+        { ...defaults, font: e.prefs.writingFont ?? defaults.font, color: "#ffffff", fontSize: size, bold: true, align: "center" });
       const row = { ...(old ?? tentativeCaption) };
       const plan = span.plan(row.text ?? "", full);
       if (!plan) return false;

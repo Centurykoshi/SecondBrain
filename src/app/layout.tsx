@@ -1,3 +1,4 @@
+import "./ink.css";
 export const metadata = {
   title: "Second Brain",
   description: "A private canvas for images, notes and sketches.",
