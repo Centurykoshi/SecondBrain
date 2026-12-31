@@ -364,3 +364,26 @@ test("renewal drains older finals and accepts speech during handoff", async ({ p
   await expect.poll(async () => (await shapes(p)).map(x => x.text)).toEqual(["First. Second."]);
   expect(h.count()).toEqual({ tokens: 2, batch: 0 });
 });
+ 
+test("speech during a slow token request reaches the first connection", async ({ page: p }) => {
+  const h = await setup(p);
+  let ready!: () => void;
+  const gate = new Promise<void>(resolve => { ready = resolve; });
+  await p.route("**/api/dictate/live-token", async route => {
+    await gate;
+    await route.fallback();
+  });
+  await p.goto("/?profile");
+  await p.waitForFunction(() => window.paperboard?.ready);
+  await area(p);
+  await p.getByRole("button", { name: "Enable mic" }).click();
+  await p.waitForFunction(() => !!(window as Harness).voiceTone);
+  await tone(p, true);
+  await p.waitForTimeout(420);
+  await tone(p, false);
+  expect(h.peers.length).toBe(0);
+  ready();
+  await expect.poll(() => h.peers[0]?.audio ?? 0).toBeGreaterThan(2);
+  await expect.poll(() => h.peers[0]?.ends).toBe(1);
+  expect(h.count()).toEqual({ tokens: 1, batch: 0 });
+});

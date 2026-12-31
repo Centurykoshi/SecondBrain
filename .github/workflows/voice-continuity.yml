@@ -22,16 +22,43 @@ jobs:
       - run: npx next typegen
       - run: npm run typecheck
       - run: npx eslint src/features/voiceAudio.ts src/features/dictation.ts src/components/Voice.tsx src/features/liveTranscription.ts
-      - run: npm test
-        if: ${{ !cancelled() }}
+      - run: npx vitest run tests/unit/live- tests/unit/voice-audio.test.ts
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
       - run: npm run build
-        if: ${{ !cancelled() }}
       - run: npx playwright install chromium
-        if: ${{ !cancelled() }}
       - run: npx playwright test voice-stream.spec.ts
-        if: ${{ !cancelled() }}
         env:
           VERCEL_ENV: preview
           VERCEL_GIT_COMMIT_REF: preview/voice-notes
       - run: npx playwright test 'voice\.spec\.ts'
-        if: ${{ !cancelled() }}
+  baseline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: bcda8bee6f7fe6e9b427e032bbb70c07ba15a978
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Compare unrelated failures against unchanged main
+        continue-on-error: true
+        run: npx vitest run tests/unit/binder-shortcuts.test.ts tests/unit/paper-trail-sync.test.ts

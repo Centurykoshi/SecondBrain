@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useSyncExternalStore } from "react";
 import { Mic, MicOff, AudioLines, LoaderCircle } from "lucide-react";
 import type { Editor } from "../editor/Editor";
 import { destination, phrases, wave } from "../features/dictation";
@@ -12,10 +12,25 @@ type Mode = "ask" | "on" | "off";
 type Phase = "idle" | "starting" | "listening" | "writing" | "paused" | "reconnecting";
 type LiveDrain = { id: string; scope: string; cancel: () => void; closeInput: () => Promise<void> };
 
+// Read the local preference after hydration. Only explicit actions in this
+// tab may change the active microphone mode.
+const noSubscription = () => () => {};
+function storedMode(): Mode {
+  try {
+    const value = localStorage.getItem(key);
+    if (value === "on" || value === "off") return value;
+  } catch {}
+  return "ask";
+}
+const client = () => true;
+const server = () => false;
+
 export function Voice({ e, liveEnabled = false }: { e: Editor; liveEnabled?: boolean }) {
-  const [mode, setMode] = useState<Mode>("ask");
+  const hydrated = useSyncExternalStore(noSubscription, client, server);
+  const [choice, setMode] = useState<Mode>(storedMode);
+  const mode = hydrated ? choice : "ask";
   const [visible, setVisible] = useState(true);
-  const [phase, setPhase] = useState<Phase>("idle");
+  const [status, setStatus] = useState<{ session: string; value: Phase }>();
   const [attempt, retry] = useState(0);
   const [prompt, setPrompt] = useState(false);
 
@@ -38,6 +53,8 @@ export function Voice({ e, liveEnabled = false }: { e: Editor; liveEnabled?: boo
       : undefined;
   const id = target?.id;
   const scope = e.board.id + "/" + e.pid;
+  const sessionKey = JSON.stringify([scope, id, mode, attempt, liveEnabled]);
+  const phase = status?.session === sessionKey ? status.value : "idle";
   function choose(next: Mode) {
     setMode(next);
     setPrompt(false);
@@ -46,13 +63,12 @@ export function Voice({ e, liveEnabled = false }: { e: Editor; liveEnabled?: boo
     } catch {}
   }
   useEffect(() => {
-    try {
-      const v = localStorage.getItem(key);
-      if (v === "on" || v === "off") setMode(v);
-    } catch {}
-    const hide = () => {
+    const invalidate = () => {
       generation.current++;
       liveDrain.current?.cancel();
+    };
+    const hide = () => {
+      invalidate();
       setVisible(false);
     };
     const cancelDrain = (ev: KeyboardEvent) => {
@@ -60,14 +76,12 @@ export function Voice({ e, liveEnabled = false }: { e: Editor; liveEnabled?: boo
     };
     const show = () => setVisible(!document.hidden);
     const visibility = () => (document.hidden ? hide() : show());
-    visibility();
     document.addEventListener("visibilitychange", visibility);
     window.addEventListener("pagehide", hide);
     window.addEventListener("pageshow", show);
     window.addEventListener("keydown", cancelDrain, true);
     return () => {
-      generation.current++;
-      liveDrain.current?.cancel();
+      invalidate();
       window.removeEventListener("keydown", cancelDrain, true);
       document.removeEventListener("visibilitychange", visibility);
       window.removeEventListener("pagehide", hide);
@@ -75,7 +89,7 @@ export function Voice({ e, liveEnabled = false }: { e: Editor; liveEnabled?: boo
     };
   }, []);
   useEffect(() => {
-    setPhase("idle");
+    const setPhase = (value: Phase) => setStatus({ session: sessionKey, value });
     const pending = liveDrain.current;
     if (pending && (pending.id !== id || pending.scope !== scope)) pending.cancel();
     if (mode !== "on" || !target) return;
@@ -358,7 +372,8 @@ export function Voice({ e, liveEnabled = false }: { e: Editor; liveEnabled?: boo
       }
     }
     async function start() {
-      if (closed || document.hidden) return;
+      if (closed) return;
+      if (document.hidden) { setVisible(false); return; }
       if (e.gesture) {
         timer = window.setTimeout(start, 100);
         return;
@@ -431,7 +446,7 @@ export function Voice({ e, liveEnabled = false }: { e: Editor; liveEnabled?: boo
     };
     // Track the destination by ID, not by object identity on every edit.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [e, id, mode, scope, liveEnabled, attempt]);
+  }, [e, id, mode, scope, liveEnabled, attempt, sessionKey]);
   const active = phase === "listening" || phase === "writing";
   const busy = phase === "writing" || phase === "starting" || phase === "reconnecting";
   const Icon =
