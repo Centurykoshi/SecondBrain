@@ -80,3 +80,24 @@ test("best-effort quota rolls over ten minutes and day, even if owner changes IP
   expect(reserveLiveLease("owner", req(), start + 5 * 600000)).toBe(false);
   expect(reserveLiveLease("owner", req(), start + 86400000)).toBe(true);
 });
+
+test("formatter enforces owner access and rejects rewritten speech", async () => {
+  const { POST } = await import("../../src/app/api/dictate/format/route");
+  const source = "please do not call";
+  const request = () => new Request("http://internal:3000/api/dictate/format", {
+    method: "POST", body: source, headers: { origin: "https://secondbraindump.example",
+      "x-live-dictation": "1", "content-length": String(source.length) },
+  });
+  synthetic.session.mockResolvedValue(null);
+  expect((await POST(request())).status).toBe(403);
+  expect(synthetic.upstream).not.toHaveBeenCalled();
+  synthetic.session.mockResolvedValue({user:{id:"opaque-synthetic-owner"}});
+  for (const value of ["Please call.", "Please do not call."]) {
+    synthetic.upstream.mockImplementationOnce(async () => Response.json({
+      candidates: [{content: {parts:[{text:value}]}}],
+    }));
+    const response = await POST(request());
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({text: value.includes("not") ? value : source});
+  }
+});

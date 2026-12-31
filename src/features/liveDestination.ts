@@ -1,7 +1,8 @@
 import type { Editor } from "../editor/Editor";
 import { shape, defaults, type Shape } from "../editor/model";
 import { layout } from "../editor/render";
-import { restoreVoiceDraft, showVoiceDraft } from "./liveDraft";
+import { wordReveal } from "./wordReveal";
+import { stillShowingDraft, restoreVoiceDraft, showVoiceDraft } from "./liveDraft";
 
 type Plan = { start: number; end: number; value: string; inserted: string };
 class DictatedSpan {
@@ -82,7 +83,7 @@ export function liveDestination(e: Editor, target: Shape) {
     }, "");
   };
   const ctx = () => e.canvas.getContext("2d")!;
-  const clear = () => {
+  const erase = () => {
     if (native) restoreVoiceDraft(native);
     native = undefined;
     e.setVoicePreview(owner, undefined);
@@ -93,7 +94,7 @@ export function liveDestination(e: Editor, target: Shape) {
   }
   function write(full: string, commit: boolean) {
     if (!valid()) return false;
-    clear();
+    erase();
     if (!full) return true;
     const current = e.byId.get(target.id);
     if (current?.locked || current?.portal) return false;
@@ -168,8 +169,17 @@ export function liveDestination(e: Editor, target: Shape) {
     }
     return true;
   }
+  const reveal = wordReveal(value => {
+    if (native && !stillShowingDraft(native)) return false;
+    return write(value, false);
+  });
+  function clear() {
+    reveal.reset();
+    erase();
+  }
   function interim(words: string, activity = 0) {
     if (!valid()) return false;
+    if (native && !stillShowingDraft(native)) clear();
     const heard = clean(words);
     if (!heard || (heard === current.interim && activity === current.activity)) return true;
     const prior = current;
@@ -181,7 +191,7 @@ export function liveDestination(e: Editor, target: Shape) {
       olderPreviews.push({ activity: prior.activity, full: append(prior.final, pending()), tail: boundary });
     }
     current = { ...prior, interim: heard, activity };
-    if (write(text(true), false)) return true;
+    if (reveal.update(text(true))) return true;
     olderPreviews.length = count;
     current = prior;
     return false;
@@ -201,6 +211,7 @@ export function liveDestination(e: Editor, target: Shape) {
       olderWords.length === finalizedWords.length && prefix(finalizedWords, olderWords);
     current = { ...prior, final: accepted, interim: older ? prior.interim : "" };
     const confirmed = text(false);
+    reveal.reset(confirmed);
     if (!write(confirmed, true)) { current = prior; return false; }
     olderPreviews = older ? olderPreviews
       .filter((entry) => entry.activity > endedActivity)
@@ -208,7 +219,7 @@ export function liveDestination(e: Editor, target: Shape) {
         ...entry, tail: interimTail({ final: accepted, interim: entry.full, activity: entry.activity }),
       })) : [];
     const preview = text(true);
-    return preview === confirmed || write(preview, false);
+    return preview === confirmed || reveal.update(preview);
   }
   function restart() {
     // Keep received drafts visibly attached to this destination across the
@@ -221,7 +232,13 @@ export function liveDestination(e: Editor, target: Shape) {
   function finishDraft(): "none" | "saved" | "conflict" {
     const preview = text(true);
     if (preview === text(false)) return "none";
+    reveal.reset(preview);
     return write(preview, true) ? "saved" : "conflict";
   }
-  return { restart, interim, final, finishDraft, hasDraft: () => text(true) !== text(false), clear, valid };
+  function format(source: string, value: string) {
+    if (!valid() || !value || value === source || text(false) !== source || text(true) !== source) return false;
+    reveal.reset(value);
+    return write(value, true);
+  }
+  return { source: () => text(false), format, restart, interim, final, finishDraft, hasDraft: () => text(true) !== text(false), clear, valid };
 }

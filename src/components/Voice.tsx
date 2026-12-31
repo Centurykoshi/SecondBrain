@@ -136,6 +136,38 @@ export function Voice({ e, liveEnabled = false }: { e: Editor; liveEnabled?: boo
         dispose(true);
       }
     };
+    let formattingTimer: number | undefined, formatting: AbortController | undefined;
+    let lastRequested = "";
+    function cancelFormatting() {
+      window.clearTimeout(formattingTimer);
+      formatting?.abort();
+      formatting = undefined;
+    }
+    function scheduleFormatting() {
+      cancelFormatting();
+      const source = liveWrite.source();
+      if (!source || source.length > 6000 || source === lastRequested || liveWrite.hasDraft()) return;
+      // Keep the raw SMART final saved. Format this session's confirmed span
+      // only, after a pause. An edit or a new speech event supersedes it.
+      formattingTimer = window.setTimeout(async () => {
+        if (!liveValid() || liveWrite.hasDraft() || (closed && liveDrain.current !== ownDrain)) return;
+        lastRequested = source;
+        const job = formatting = new AbortController();
+        const limit = window.setTimeout(() => job.abort(), 2600);
+        try {
+          const response = await fetch("/api/dictate/format", {
+            method: "POST", headers: { "X-Live-Dictation": "1", "Content-Type": "text/plain;charset=UTF-8" },
+            body: source, signal: job.signal, cache: "no-store",
+          });
+          if (!response.ok) return;
+          const result = await response.json();
+          if (formatting === job && !job.signal.aborted && liveValid() &&
+              (!closed || liveDrain.current === ownDrain) && typeof result.text === "string")
+            liveWrite.format(source, result.text);
+        } catch { /* Formatting is optional. The confirmed transcript is already saved. */ }
+        finally { window.clearTimeout(limit); if (formatting === job) formatting = undefined; }
+      }, closed ? 0 : 1100);
+    }
     async function sendClips() {
       if (writing) return;
       writing = true;
@@ -158,8 +190,18 @@ export function Voice({ e, liveEnabled = false }: { e: Editor; liveEnabled?: boo
               fail(data.error || "Voice typing paused. Try again.");
               return;
             }
-            if (valid() && data.text && (e.byId.has(targetId) || e.state.edit?.id === targetId))
-              write(data.text);
+            if (valid() && typeof data.text === "string" && data.text) {
+              if (!closed && liveValid() && target && target.kind !== "image" &&
+                  !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+                const preview = liveDestination(e, target);
+                if (preview.interim(data.text)) {
+                  const duration = Math.min(230, (data.text.split(/\s+/).length - 1) * 36);
+                  if (duration) await new Promise(resolve => window.setTimeout(resolve, duration));
+                }
+                preview.clear();
+              }
+              if (valid() && (e.byId.has(targetId) || e.state.edit?.id === targetId)) write(data.text);
+            }
           } finally {
             window.clearTimeout(timeout);
             session.signal.removeEventListener("abort", abort);
@@ -183,6 +225,7 @@ export function Voice({ e, liveEnabled = false }: { e: Editor; liveEnabled?: boo
       void sendClips();
     });
     function settleLive(keepDraft: boolean) {
+      cancelFormatting();
       if (liveValid() && liveWrite.hasDraft()) {
         if (keepDraft) {
           const result = liveWrite.finishDraft();
@@ -193,6 +236,7 @@ export function Voice({ e, liveEnabled = false }: { e: Editor; liveEnabled?: boo
       liveWrite.clear();
     }
     function dispose(cancel = false, keepDraft = false) {
+      if (cancel) cancelFormatting();
       if (closed) {
         if (cancel) {
           discard = true;
@@ -336,12 +380,14 @@ export function Voice({ e, liveEnabled = false }: { e: Editor; liveEnabled?: boo
       liveConnection.current?.stop();
       const candidate = new LiveTranscription({
         interim(text, activity) {
+          if (live === candidate) cancelFormatting();
           if (live === candidate && liveValid() && !liveWrite.interim(text, activity))
             fail("Text changed while dictating. Select it again to resume.");
         },
         final(text, endedActivity) {
-          if (live === candidate && liveValid() && !liveWrite.final(text, endedActivity))
-            fail("Text changed while dictating. Select it again to resume.");
+          if (live !== candidate || !liveValid()) return;
+          if (!liveWrite.final(text, endedActivity)) fail("Text changed while dictating. Select it again to resume.");
+          else scheduleFormatting();
         },
         failed(unsent = []) {
           if (closed || live !== candidate) return;
@@ -522,7 +568,7 @@ export function Voice({ e, liveEnabled = false }: { e: Editor; liveEnabled?: boo
           <p>
             Listen automatically when you select a photo, note, text or empty
             area. {liveEnabled
-              ? "Audio goes to Gemini as you speak, or as clips if live voice is unavailable. Free-tier audio may be reviewed by Google; avoid sensitive information."
+              ? "Gemini transcribes your speech and formats the dictated text. If live voice is unavailable, it receives audio clips. Free-tier audio may be reviewed by Google; avoid sensitive information."
               : "Audio goes to Gemini as clips."}
           </p>
           <div>
