@@ -1,0 +1,23 @@
+name: Mic controls
+on:
+  push:
+    branches: [ui/mic-controls]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx eslint src/components/MicChoices.tsx
+      - run: npm run build
+      - run: npx playwright install chromium
+      - run: npx playwright test microphone.spec.ts 'voice\.spec\.ts'

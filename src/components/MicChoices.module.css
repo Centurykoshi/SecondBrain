@@ -1,0 +1,39 @@
+.choices {
+  display: grid;
+  gap: 20px;
+  padding: 20px 0;
+  border-bottom: 1px solid var(--panel-line);
+  grid-template-columns: minmax(0,1fr);
+}
+.title { display:block; margin-bottom:9px; font-size:15px; font-weight:550; }
+.device small { display:block; margin-top:7px; color:var(--muted); line-height:1.45; }
+.device button.trigger, .device .list button {
+  width:100%; justify-content:flex-start; gap:11px; padding:8px 13px;
+  min-height:44px; height:auto; border-radius:10px;
+}
+.device button.trigger { border:1px solid var(--panel-line); background:var(--chrome); }
+.device button.trigger:hover, .device .list button:hover { background:var(--hover); }
+.device button.trigger span { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.device button svg { width:17px; height:17px; flex:none; color:var(--accent-ink); }
+.device button svg:last-child { margin-left:auto; }
+.trigger[aria-expanded=true] svg:last-child { transform:rotate(180deg); }
+.device .list {
+  margin-top:6px; max-height:min(245px,36dvh); overflow:auto; overscroll-behavior:contain;
+  padding:5px; background:var(--chrome); border-radius:13px; box-shadow:var(--shadow);
+}
+.device .list button span { text-align:left; white-space:normal; overflow-wrap:anywhere; }
+.device .list button[aria-selected=true] { background:color-mix(in srgb,var(--accent) 11%,transparent); color:var(--accent-ink); }
+.track { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); background:var(--hover); border-radius:12px; padding:4px; gap:3px; }
+.choices .timeout .track label {
+  position:relative; min-height:38px; padding:0; border:0; cursor:pointer; display:grid;
+  grid-template-columns:1fr; gap:0; min-width:0;
+}
+.choices .track label input[type=radio] { position:absolute; inset:0; width:100%; height:100%; margin:0; opacity:0; cursor:pointer; }
+.track label span { display:grid; place-items:center; height:100%; min-height:38px; border-radius:9px; white-space:nowrap; font-variant-numeric:tabular-nums; }
+.track label:hover span { background:var(--hover); }
+.track input:checked + span { background:var(--chrome); box-shadow:var(--shadow); color:var(--accent-ink); font-weight:600; }
+.track input:focus-visible + span, .device button:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+@media(max-width:560px) {
+  .track { grid-template-columns:repeat(3,minmax(0,1fr)); }
+  .track label span { min-height:42px; }
+}

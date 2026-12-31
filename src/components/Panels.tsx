@@ -1,3 +1,4 @@
+import { MicChoices } from "./MicChoices";
 import { changeMic, defaultsMic, useMicrophone } from "../features/microphone";
 import { restoreVoiceDraft } from "../features/liveDraft";
 import { FontPicker } from "./FontPicker";
@@ -1357,6 +1358,7 @@ function MicrophoneSettings() {
   return <>
     <p>These settings apply to this browser. Opening settings stops recording. Gemini receives audio only during dictation.</p>
     <Toggle label="Enable voice typing" value={p.mode === "on"} on={on => changeMic({ mode: on ? "on" : "off" })} />
+    <MicChoices devices={devices} />
     <h3>Start automatically</h3>
     <p>Leave all five off for manual dictation. Select an item and tap the mic to start.</p>
     {toggle("area", "Draw a new text area")}
@@ -1364,11 +1366,7 @@ function MicrophoneSettings() {
     {toggle("note", "Enter a sticky note to type")}
     {toggle("select", "Single-click existing text or notes")}
     {toggle("photo", "Select a photo for a caption")}
-    <label>Pause after silence
-      <select value={p.seconds} onChange={ev => changeMic({ seconds: Number(ev.target.value) })}>
-        {[10,15,30,60,120,300].map(n => <option key={n} value={n}>{n < 60 ? n+" seconds" : n === 60 ? "1 minute" : n/60+" minutes"}</option>)}
-      </select>
-    </label>
+
     <h3>Transcription</h3>
     {toggle("live", "Show live words when available")}
     <p>Turn this off to transcribe in clips after a pause. Live access depends on your account. Both modes use Gemini.</p>
@@ -1377,15 +1375,9 @@ function MicrophoneSettings() {
     <p>Formatting sends only the dictated text to Gemini and can use extra quota.</p>
     {toggle("keep", "Keep unconfirmed words on Stop")}
     {toggle("reconnect", "Retry interrupted live connections")}
-    <h3>Audio input</h3>
-    <label>Microphone
-      <select value={p.device} onChange={ev => changeMic({ device: ev.target.value })}>
-        <option value="">System default</option>
-        {p.device && !devices.some(d => d.deviceId === p.device) && <option value={p.device}>Unavailable device</option>}
-        {devices.map((d,i) => <option key={d.deviceId} value={d.deviceId}>{d.label || "Input "+(i+1)}</option>)}
-      </select>
-    </label>
-    <p>Device names may appear only after you grant microphone access. Audio processing depends on your browser.</p>
+    <h3>Audio processing</h3>
+
+    <p>Available audio processing depends on your browser.</p>
     {toggle("noise", "Suppress background noise")}
     {toggle("echo", "Cancel echo")}
     {toggle("gain", "Automatically adjust input level")}
