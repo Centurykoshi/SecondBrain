@@ -237,3 +237,99 @@ test("unavailable token uses a single original transcription without a socket", 
   expect(denied).toBe(1);
   expect(h.peers).toHaveLength(0);
 });
+
+test("Stop keeps the latest words when a prior utterance acknowledges first", async ({ page: p }) => {
+  const h = await setup(p); await begin(p); await tone(p, true);
+  await expect.poll(() => h.peers[0]?.audio ?? 0).toBeGreaterThan(0);
+  const peer = h.peers[0];
+  interim(peer, "The first appointment is set");
+  await expect(p.getByLabel("Type in selected area")).toHaveValue("The first appointment is set");
+  await tone(p, false);
+  await expect.poll(() => peer.ends).toBe(1);
+  const before = peer.audio;
+  await tone(p, true);
+  await expect.poll(() => peer.audio).toBeGreaterThan(before);
+  interim(peer, "Bring the blue notebook");
+  await expect(p.getByLabel("Type in selected area")).toHaveValue("The first appointment is set Bring the blue notebook");
+  await p.getByRole("button", { name: /Listening · Turn off voice typing/ }).click();
+  await expect.poll(() => peer.ends).toBe(2);
+
+  peer.ws.send(JSON.stringify({ serverContent: { generationComplete: true } }));
+  final(peer, "The first appointment is set.");
+  await expect.poll(async () => (await shapes(p)).map(({ text }) => text)).toEqual(["The first appointment is set."]);
+  final(peer, "The first appointment is set."); // replay cannot finish or clear the current phrase
+  final(peer, "The first appointment is set. Bring the blue notebook.");
+  const expected = "The first appointment is set. Bring the blue notebook.";
+  await expect.poll(async () => (await shapes(p)).map(({ text }) => text)).toEqual([expected]);
+  expect(h.count()).toEqual({ tokens: 1, batch: 0 });
+  await p.evaluate(() => window.paperboard.flush());
+  await p.reload(); await p.waitForFunction(() => window.paperboard?.ready);
+  expect((await shapes(p)).map(({ text }) => text)).toEqual([expected]);
+});
+
+test("Stop keeps the last live draft once when only an older final arrives", async ({ page: p }) => {
+  const h = await setup(p); await begin(p); await tone(p, true);
+  await expect.poll(() => h.peers[0]?.audio ?? 0).toBeGreaterThan(0);
+  const peer = h.peers[0];
+  interim(peer, "The first appointment is set");
+  await expect(p.getByLabel("Type in selected area")).toHaveValue("The first appointment is set");
+  await tone(p, false);
+  await expect.poll(() => peer.ends).toBe(1);
+  const before = peer.audio;
+  await tone(p, true);
+  await expect.poll(() => peer.audio).toBeGreaterThan(before);
+  interim(peer, "Bring the notebook");
+  await expect(p.getByLabel("Type in selected area")).toHaveValue("The first appointment is set Bring the notebook");
+  await p.getByRole("button", { name: /Listening · Turn off voice typing/ }).click();
+  await expect.poll(() => peer.ends).toBe(2);
+
+  // A last interim can be arriving from Gemini while Stop is draining.
+  interim(peer, "Bring the blue notebook");
+  await expect(p.getByLabel("Type in selected area")).toHaveValue("The first appointment is set Bring the blue notebook");
+  final(peer, "The first appointment is set.");
+  await expect.poll(async () => (await shapes(p)).map(({ text }) => text)).toEqual(["The first appointment is set."]);
+  peer.ws.close({ code: 1000 });
+  await expect.poll(async () => (await shapes(p)).map(({ text }) => text)).toEqual([
+    "The first appointment is set. Bring the blue notebook",
+  ]);
+  await expect(p.getByText("Kept the last live words. Check them for accuracy.")).toBeVisible();
+  expect(h.count()).toEqual({ tokens: 1, batch: 0 });
+});
+
+test("Escape cancels a stopped connection before changing the target", async ({ page: p }) => {
+  const h = await setup(p); await begin(p); await tone(p, true);
+  await expect.poll(() => h.peers[0]?.audio ?? 0).toBeGreaterThan(0);
+  const peer = h.peers[0];
+  interim(peer, "Leave these words out");
+  await expect(p.getByLabel("Type in selected area")).toHaveValue("Leave these words out");
+  await p.getByRole("button", { name: /Listening · Turn off voice typing/ }).click();
+  await expect.poll(() => peer.ends).toBe(1);
+  await p.keyboard.press("Escape");
+  await expect(p.getByLabel("Type in selected area")).toHaveCount(0);
+  await area(p, 500, 330);
+  await expect(p.getByLabel("Type in selected area")).toHaveValue("");
+  expect(await shapes(p)).toEqual([]);
+  expect(h.count()).toEqual({ tokens: 1, batch: 0 });
+});
+
+test("Stop keeps both pause-separated drafts without any Gemini final", async ({ page: p }) => {
+  const h = await setup(p); await begin(p); await tone(p, true);
+  await expect.poll(() => h.peers[0]?.audio ?? 0).toBeGreaterThan(0);
+  const peer = h.peers[0];
+  interim(peer, "First thought");
+  await expect(p.getByLabel("Type in selected area")).toHaveValue("First thought");
+  await tone(p, false);
+  await expect.poll(() => peer.ends).toBe(1);
+  const before = peer.audio;
+  await tone(p, true);
+  await expect.poll(() => peer.audio).toBeGreaterThan(before);
+  interim(peer, "Second thought");
+  await expect(p.getByLabel("Type in selected area")).toHaveValue("First thought Second thought");
+  expect(await shapes(p)).toEqual([]);
+  await p.getByRole("button", { name: /Listening · Turn off voice typing/ }).click();
+  await expect.poll(() => peer.ends).toBe(2);
+  peer.ws.close({ code: 1000 });
+  await expect.poll(async () => (await shapes(p)).map(({ text }) => text)).toEqual(["First thought Second thought"]);
+  await expect(p.getByText("Kept the last live words. Check them for accuracy.")).toBeVisible();
+  expect(h.count()).toEqual({ tokens: 1, batch: 0 });
+});

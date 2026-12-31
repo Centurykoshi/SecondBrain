@@ -8,8 +8,8 @@ const setup = { setup: {
 } };
 
 type Callbacks = {
-  interim: (text: string) => void;
-  final: (text: string) => void;
+  interim: (text: string, activity: number) => void;
+  final: (text: string, endedActivity?: number) => void;
   failed: () => void;
   expiring: () => void;
 };
@@ -23,9 +23,13 @@ export class LiveTranscription {
   private ready = false;
   private ending = false;
   private closed = false;
-  private settling = false;
-  private endingFinal = false;
-  private endingTurn = false;
+  private wireEnded = false;
+  private streamOpen = false;
+  private activity = 0;
+  private awaitingFinals: number[] = [];
+  private latestFinal = "";
+  private finalizedActivity = 0;
+  private finishPromise?: Promise<void>;
   private startTimer?: ReturnType<typeof setTimeout>;
   private finishTimer?: ReturnType<typeof setTimeout>;
   private stopTimer?: ReturnType<typeof setTimeout>;
@@ -58,7 +62,12 @@ export class LiveTranscription {
     if (signal.aborted || this.closed || typeof token !== "string" ||
         !token.startsWith("auth_tokens/") || typeof expiresAt !== "number") throw Error("Live unavailable");
     await new Promise<void>((resolve, reject) => {
-      const fail = () => { this.stop(); reject(Error("Live unavailable")); };
+      const fail = () => {
+        signal.removeEventListener("abort", fail);
+        this.rejectConnect = undefined;
+        this.stop();
+        reject(Error("Live unavailable"));
+      };
       this.rejectConnect = fail;
       const socket = this.socket = new WebSocket(base + "?access_token=" + encodeURIComponent(token));
       this.startTimer = setTimeout(fail, 8000);
@@ -68,6 +77,8 @@ export class LiveTranscription {
         socket.send(JSON.stringify(setup));
       };
       socket.onmessage = (event) => {
+        if (this.closed || this.wireEnded) return;
+        const activity = this.activity;
         // Binary frames from the provider may be Blob data. Process in order.
         this.pendingMessages = this.pendingMessages.then(async () => {
           if (this.closed) return;
@@ -86,43 +97,47 @@ export class LiveTranscription {
           }
           if (!this.ready || this.closed) return;
           const content = m.serverContent;
-          if (!this.ending && typeof content?.interimInputTranscription?.text === "string")
-            this.callbacks.interim(content.interimInputTranscription.text);
-          if (typeof content?.inputTranscription?.text === "string") {
-            this.callbacks.final(content.inputTranscription.text);
-            if (this.ending) this.endingFinal = true;
+          // The finalized text is cumulative in SMART mode. A turn marker
+          // can belong to an earlier pause, not our most recent audioStreamEnd.
+          if (typeof content?.interimInputTranscription?.text === "string")
+            this.callbacks.interim(content.interimInputTranscription.text, activity);
+          if (this.closed) return;
+          const transcript = content?.inputTranscription?.text;
+          if (typeof transcript === "string") {
+            const words = transcript.trim();
+            let endedActivity: number | undefined;
+            if (words && words !== "[SILENCE]" && words !== this.latestFinal) {
+              this.latestFinal = words;
+              // This is only a local hint for recognizing an older preview,
+              // not an acknowledgement or a condition for socket closure.
+              endedActivity = (this.awaitingFinals[0] ?? Infinity) <= activity
+                ? this.awaitingFinals.shift() : activity;
+              this.finalizedActivity = Math.max(this.finalizedActivity, endedActivity ?? 0);
+            }
+            this.callbacks.final(transcript, endedActivity);
           }
-          if (this.ending && (content?.turnComplete || content?.generationComplete))
-            this.endingTurn = true;
-          if (this.ending && this.endingFinal && this.endingTurn) this.stop();
-          else if (m.goAway && !this.ending) this.callbacks.expiring();
-
-        }).catch(() => this.unexpected());
+          if (m.goAway && !this.ending && !this.wireEnded && !this.closed)
+            this.callbacks.expiring();
+        }).catch(() => this.endWire());
       };
-      socket.onclose = () => {
-        if (this.closed) return;
-        if (!this.ready) fail();
-        else this.unexpected();
-      };
-      socket.onerror = () => {
-        if (this.closed) return;
-        if (!this.ready) fail();
-        else this.unexpected();
-      };
+      socket.onclose = socket.onerror = () => this.endWire();
     });
   }
 
   private send(value: object) {
     const socket = this.socket;
-    if (this.closed || !this.ready || !socket || socket.readyState !== WebSocket.OPEN) return false;
+    if (this.closed || this.wireEnded || !this.ready || !socket) return false;
     // Never build an unbounded audio backlog on a slow/offline connection.
-    if (socket.bufferedAmount > 256000) { this.unexpected(); return false; }
+    if (socket.readyState !== WebSocket.OPEN || socket.bufferedAmount > 256000) {
+      this.endWire();
+      return false;
+    }
     try { socket.send(JSON.stringify({ realtimeInput: value })); return true; }
-    catch { this.unexpected(); return false; }
+    catch { this.endWire(); return false; }
   }
 
   private flush(force = false) {
-    while ((this.frames.length >= 5 || (force && this.frames.length)) && !this.closed) {
+    while ((this.frames.length >= 5 || (force && this.frames.length)) && !this.closed && !this.wireEnded) {
       const packet = this.frames.splice(0, 5);
       const bytes = new Uint8Array(packet.reduce((n, f) => n + f.length * 2, 0));
       const data = new DataView(bytes.buffer);
@@ -132,12 +147,12 @@ export class LiveTranscription {
       let binary = "";
       for (const byte of bytes) binary += String.fromCharCode(byte);
       if (this.send({ audio: { data: btoa(binary), mimeType: "audio/pcm;rate=16000" } }))
-        this.sentAudio = true;
+        this.streamOpen = this.sentAudio = true;
     }
   }
 
   push(frame: Int16Array) {
-    if (!this.ready || this.closed || this.ending || !frame.length) return;
+    if (!this.ready || this.closed || this.wireEnded || this.ending || !frame.length) return;
     let sum = 0;
     for (const x of frame) sum += x * x;
     const voiced = Math.sqrt(sum / frame.length) > 300;
@@ -148,6 +163,7 @@ export class LiveTranscription {
         return;
       }
       this.speaking = true;
+      this.activity++;
       this.quiet = 0;
       this.frames.push(...this.pre);
       this.pre = [];
@@ -157,46 +173,69 @@ export class LiveTranscription {
     if (this.frames.length >= 5) this.flush();
     if (this.quiet >= 36) {
       this.flush(true);
-      this.send({ audioStreamEnd: true });
+      this.endAudio();
       this.speaking = false;
       this.quiet = 0;
     }
   }
 
-  // Normal stop finishes one turn without replaying any audio to another API.
-  finish() {
-    if (this.closed || this.settling || !this.ready) { this.stop(); return Promise.resolve(); }
-    this.ending = this.settling = true;
-    return new Promise<void>((resolve) => {
-      this.completeFinish = resolve;
-      this.flush(true);
-      if (this.sentAudio) this.send({ audioStreamEnd: true });
-      else { this.stop(); return; }
-      this.finishTimer = setTimeout(() => this.stop(), 4000);
-    });
+  private endAudio() {
+    if (!this.streamOpen || !this.send({ audioStreamEnd: true })) return;
+    this.streamOpen = false;
+    if (this.activity > this.finalizedActivity) this.awaitingFinals.push(this.activity);
   }
 
-  private unexpected() {
-    if (this.closed) return;
+  // Keep the existing bounded drain. The protocol does not correlate
+  // turnComplete / generationComplete with the final audioStreamEnd we sent.
+  finish(receivedOnly = false) {
+    if (this.finishPromise) {
+      if (receivedOnly) this.endWire();
+      return this.finishPromise;
+    }
+    if (this.closed || !this.ready) { this.stop(); return Promise.resolve(); }
+    this.ending = true;
+    this.finishPromise = new Promise<void>((resolve) => {
+      this.completeFinish = resolve;
+      this.flush(true);
+      if (!this.sentAudio) { this.stop(); return; }
+      this.endAudio();
+      if (receivedOnly) this.endWire();
+      else if (!this.wireEnded) this.finishTimer = setTimeout(() => this.endWire(), 4000);
+    });
+    return this.finishPromise;
+  }
+
+  private endWire() {
+    if (this.closed || this.wireEnded) return;
+    this.wireEnded = true;
     if (!this.ready) { this.rejectConnect?.(); return; }
-    const report = !this.ending;
-    this.stop();
-    if (report) this.callbacks.failed();
+    // A final binary frame may already be queued for decoding when the
+    // browser dispatches close. Block new input, then deliver accepted frames.
+    if (this.socket) this.socket.onmessage = null;
+    void this.pendingMessages.then(() => {
+      if (this.closed) return;
+      const report = !this.ending;
+      this.stop();
+      if (report) this.callbacks.failed();
+    });
   }
   stop() {
     if (this.closed) return;
     this.closed = true;
     clearTimeout(this.startTimer); clearTimeout(this.finishTimer); clearTimeout(this.stopTimer);
-    this.frames = []; this.pre = [];
+    this.frames = []; this.pre = []; this.awaitingFinals = [];
     const reject = this.rejectConnect;
     this.rejectConnect = undefined;
     // Cancel the handshake promise as well as the actual socket.
     if (!this.ready && reject) reject();
     const socket = this.socket;
+    this.socket = undefined;
     if (socket) {
       socket.onmessage = socket.onopen = socket.onclose = socket.onerror = null;
       try { socket.close(); } catch {}
     }
-    this.completeFinish?.();
+    const finish = this.completeFinish;
+    this.completeFinish = undefined;
+    finish?.();
   }
 }

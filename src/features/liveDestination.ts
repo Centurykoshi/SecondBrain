@@ -17,20 +17,70 @@ class DictatedSpan {
   }
   commit(plan: Plan) { this.last = { start: plan.start, inserted: plan.inserted }; }
 }
-function joinInterim(confirmed: string, interim: string) {
-  if (!confirmed || interim.startsWith(confirmed)) return interim;
-  return confirmed + (/^\s|^[,.;:!?।]/.test(interim) || /\s$/.test(confirmed) ? "" : " ") + interim;
+type Segment = { final: string; interim: string; activity: number };
+type Preview = { activity: number; full: string; tail: string };
+type SegmentText = { final: string; tail: string };
+const tokens = (text: string) => Array.from(text.matchAll(/[\p{L}\p{M}\p{N}]+/gu));
+const prefix = (words: RegExpMatchArray[], start: RegExpMatchArray[]) =>
+  start.length > 0 && start.length <= words.length &&
+  start.every((word, i) => word[0].toLowerCase() === words[i][0].toLowerCase());
+
+function append(confirmed: string, tail: string) {
+  if (!confirmed || !tail) return confirmed || tail;
+  return confirmed + (/^\s|^[,.;:!?।]/.test(tail) || /\s$/.test(confirmed) ? "" : " ") + tail;
+}
+// Interim spellings are provisional. Deduplicate only a whole, witnessed
+// prefix, not a fuzzy overlap or text the model has already finalized.
+function repeatsStart(next: string, prior: string) {
+  return !!prior && (next === prior || prefix(tokens(next), tokens(prior)));
+}
+function appendPreview(prior: string, next: string) {
+  return repeatsStart(next, prior) ? next : append(prior, next);
+}
+function clean(words: string) {
+  const text = words.trim();
+  return text === "[SILENCE]" ? "" : text;
+}
+function interimTail({ final, interim }: Segment) {
+  if (!final || !interim) return interim;
+  // Preview-only partials can be the current phrase or include the preceding
+  // words. Preserve the known final, stripping only a clear full-word prefix.
+  if (interim === final) return "";
+  if (interim.startsWith(final) && /^\s|^[,.;:!?।]/.test(interim.slice(final.length)))
+    return interim.slice(final.length).trimStart();
+  const known = tokens(final), heard = tokens(interim);
+  return prefix(heard, known)
+    ? heard.length > known.length ? interim.slice(heard[known.length].index).trimStart() : ""
+    : interim;
 }
 
 // SMART finals replace the part authored through this connection, not the
-// existing document. Provisional text is visible in the original editor or
-// canvas paint only. It never enters the storage, export, undo or sync model.
+// existing document. Provisional text stays in the original editor or
+// canvas preview unless the user deliberately stops with an unresolved draft.
 export function liveDestination(e: Editor, target: Shape) {
   const board = e.board.id, page = e.pid, owner = Symbol();
-  let span = new DictatedSpan();
+  const span = new DictatedSpan();
   const draft = e.state.edit?.id === target.id && !e.byId.has(target.id);
   let caption: string | undefined, tentativeCaption: Shape | undefined;
-  let created = false, final = "", native: HTMLTextAreaElement | undefined;
+  let created = false, native: HTMLTextAreaElement | undefined;
+  const earlier: SegmentText[] = [];
+  let current: Segment = { final: "", interim: "", activity: 0 };
+  let olderPreviews: Preview[] = [];
+  const draftTail = () => olderPreviews.reduce(
+    (acc, preview) => appendPreview(acc, preview.tail), ""
+  );
+  const pending = () => appendPreview(draftTail(), interimTail(current));
+  const text = (withDraft: boolean) => {
+    const segments = [...earlier, { final: current.final, tail: withDraft ? pending() : "" }];
+    return segments.reduce((value, segment, i) => {
+      let tail = withDraft ? segment.tail : "";
+      const next = segments[i + 1];
+      // A fresh connection can hear the old pending words again. Preserve
+      // confirmed speech from both connections, but only one copy of a draft.
+      if (tail && next && repeatsStart(append(next.final, next.tail), tail)) tail = "";
+      return append(value, append(segment.final, tail));
+    }, "");
+  };
   const ctx = () => e.canvas.getContext("2d")!;
   const clear = () => {
     if (native) restoreVoiceDraft(native);
@@ -41,15 +91,12 @@ export function liveDestination(e: Editor, target: Shape) {
     return e.board.id === board && e.pid === page &&
       (e.state.edit?.id ?? (e.ids.size === 1 ? e.selected[0]?.id : undefined)) === target.id;
   }
-  function write(words: string, commit: boolean) {
+  function write(full: string, commit: boolean) {
     if (!valid()) return false;
     clear();
-    const cleaned = words.trim();
-    if (!cleaned || cleaned === "[SILENCE]") return true;
-    if (commit && cleaned === final) return true;
+    if (!full) return true;
     const current = e.byId.get(target.id);
     if (current?.locked || current?.portal) return false;
-    const full = commit ? cleaned : joinInterim(final, cleaned);
     const id = caption ?? target.id;
     if (e.state.edit?.id === id && target.kind !== "image") {
       const area = e.top.parentElement?.querySelector<HTMLTextAreaElement>("textarea[data-voice-editor]");
@@ -61,7 +108,7 @@ export function liveDestination(e: Editor, target: Shape) {
         showVoiceDraft(area, plan.value, e.textEditMinimum * e.cam.zoom);
       } else {
         const blank = e.state.editArea && !area.value && e.state.edit && !e.byId.has(id);
-        span.commit(plan); final = cleaned;
+        span.commit(plan);
         if (blank) {
           created = true;
           e.finishText(e.state.edit!, plan.value);
@@ -101,7 +148,7 @@ export function liveDestination(e: Editor, target: Shape) {
       }
       if (!commit) e.setVoicePreview(owner, row);
       else {
-        span.commit(plan); final = cleaned;
+        span.commit(plan);
         if (old) e.replace([row]);
         else { caption = row.id; e.setShapes([...e.shapes, row]); }
       }
@@ -115,17 +162,66 @@ export function liveDestination(e: Editor, target: Shape) {
     if (row.kind === "text") row.h = Math.max(row.h, layout(ctx(), row).h + 3);
     if (!commit) e.setVoicePreview(owner, row);
     else {
-      span.commit(plan); final = cleaned;
+      span.commit(plan);
       if (current) e.replace([row]);
       else { created = true; e.setShapes([...e.shapes, row], [row.id]); }
     }
     return true;
   }
-  // SMART replacements are cumulative only within one connection.
-  function restart() {
-    clear();
-    span = new DictatedSpan();
-    final = "";
+  function interim(words: string, activity = 0) {
+    if (!valid()) return false;
+    const heard = clean(words);
+    if (!heard || (heard === current.interim && activity === current.activity)) return true;
+    const prior = current;
+    const count = olderPreviews.length;
+    const boundary = prior.activity < activity ? interimTail(prior) : "";
+    if (boundary) {
+      // A local pause separates hypotheses. Keep the earlier one only as
+      // a draft; same-utterance updates still replace their previous draft.
+      olderPreviews.push({ activity: prior.activity, full: append(prior.final, pending()), tail: boundary });
+    }
+    current = { ...prior, interim: heard, activity };
+    if (write(text(true), false)) return true;
+    olderPreviews.length = count;
+    current = prior;
+    return false;
   }
-  return { restart, interim: (words: string) => write(words, false), final: (words: string) => write(words, true), clear, valid };
+  function final(words: string, endedActivity?: number) {
+    if (!valid()) return false;
+    const accepted = clean(words);
+    // A replay of the previous final is not an acknowledgement of the live
+    // preview after it. Do not even clear the preview for this no-op.
+    if (!accepted || accepted === current.final) return true;
+    const prior = current;
+    const olderValue = olderPreviews.find((entry) => entry.activity === endedActivity)?.full;
+    const olderWords = tokens(olderValue ?? ""), finalizedWords = tokens(accepted);
+    // The API supplies no turn ID. Preserve a later preview only when we
+    // recognize this as the exact words already seen for an earlier pause.
+    const older = endedActivity !== undefined && endedActivity < prior.activity &&
+      olderWords.length === finalizedWords.length && prefix(finalizedWords, olderWords);
+    current = { ...prior, final: accepted, interim: older ? prior.interim : "" };
+    const confirmed = text(false);
+    if (!write(confirmed, true)) { current = prior; return false; }
+    olderPreviews = older ? olderPreviews
+      .filter((entry) => entry.activity > endedActivity)
+      .map((entry) => ({
+        ...entry, tail: interimTail({ final: accepted, interim: entry.full, activity: entry.activity }),
+      })) : [];
+    const preview = text(true);
+    return preview === confirmed || write(preview, false);
+  }
+  function restart() {
+    // Keep received drafts visibly attached to this destination across the
+    // one fresh connection, but don't save speculative words on reconnect.
+    const tail = pending();
+    if (current.final || tail) earlier.push({ final: current.final, tail });
+    current = { final: "", interim: "", activity: 0 };
+    olderPreviews = [];
+  }
+  function finishDraft(): "none" | "saved" | "conflict" {
+    const preview = text(true);
+    if (preview === text(false)) return "none";
+    return write(preview, true) ? "saved" : "conflict";
+  }
+  return { restart, interim, final, finishDraft, hasDraft: () => text(true) !== text(false), clear, valid };
 }

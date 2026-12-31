@@ -9,6 +9,7 @@ import s from "./Board.module.css";
 const key = "second-brain:voice-v1";
 type Mode = "ask" | "on" | "off";
 type Phase = "idle" | "starting" | "listening" | "writing" | "paused" | "reconnecting";
+type LiveDrain = { id: string; scope: string; cancel: () => void; closeInput: () => Promise<void> };
 
 export function Voice({ e, liveEnabled = false }: { e: Editor; liveEnabled?: boolean }) {
   const [mode, setMode] = useState<Mode>("ask");
@@ -19,6 +20,8 @@ export function Voice({ e, liveEnabled = false }: { e: Editor; liveEnabled?: boo
 
   const generation = useRef(0);
   const liveConnection = useRef<LiveTranscription | undefined>(undefined);
+  const liveDrain = useRef<LiveDrain | undefined>(undefined);
+  const stopLive = useRef<(() => void) | undefined>(undefined);
   const row = e.state.edit ?? (e.ids.size === 1 ? e.selected[0] : undefined);
   const target =
     visible &&
@@ -48,7 +51,11 @@ export function Voice({ e, liveEnabled = false }: { e: Editor; liveEnabled?: boo
     } catch {}
     const hide = () => {
       generation.current++;
+      liveDrain.current?.cancel();
       setVisible(false);
+    };
+    const cancelDrain = (ev: KeyboardEvent) => {
+      if (ev.key === "Escape" && !ev.isComposing) liveDrain.current?.cancel();
     };
     const show = () => setVisible(!document.hidden);
     const visibility = () => (document.hidden ? hide() : show());
@@ -56,8 +63,11 @@ export function Voice({ e, liveEnabled = false }: { e: Editor; liveEnabled?: boo
     document.addEventListener("visibilitychange", visibility);
     window.addEventListener("pagehide", hide);
     window.addEventListener("pageshow", show);
+    window.addEventListener("keydown", cancelDrain, true);
     return () => {
       generation.current++;
+      liveDrain.current?.cancel();
+      window.removeEventListener("keydown", cancelDrain, true);
       document.removeEventListener("visibilitychange", visibility);
       window.removeEventListener("pagehide", hide);
       window.removeEventListener("pageshow", show);
@@ -65,12 +75,16 @@ export function Voice({ e, liveEnabled = false }: { e: Editor; liveEnabled?: boo
   }, []);
   useEffect(() => {
     setPhase("idle");
+    const pending = liveDrain.current;
+    if (pending && (pending.id !== id || pending.scope !== scope)) pending.cancel();
     if (mode !== "on" || !target) return;
+    const targetId = target.id;
     const write = destination(e, target);
     const liveWrite = liveDestination(e, target);
     const session = new AbortController();
     let reconnectTimer: number | undefined;
     let live: LiveTranscription | undefined, liveReady = false;
+    let ownDrain: LiveDrain | undefined;
     const epoch = generation.current;
     let closed = false,
       discard = false;
@@ -122,9 +136,26 @@ export function Voice({ e, liveEnabled = false }: { e: Editor; liveEnabled?: boo
           if (!closed && !queued) setPhase("listening");
         });
     });
-    function dispose(cancel = false) {
+    function settleLive(keepDraft: boolean) {
+      if (liveValid() && liveWrite.hasDraft()) {
+        if (keepDraft) {
+          const result = liveWrite.finishDraft();
+          if (result === "saved") e.message("Kept the last live words. Check them for accuracy.");
+          else if (result === "conflict") e.message("The text changed, so the unconfirmed words were not saved.");
+        } else e.message("Voice stopped before the last words were confirmed.");
+      }
+      liveWrite.clear();
+    }
+    function dispose(cancel = false, keepDraft = false) {
       if (closed) {
-        if (cancel) { discard = true; live?.stop(); liveWrite.clear(); }
+        if (cancel) {
+          discard = true;
+          session.abort();
+          live?.stop();
+          if (liveConnection.current === live) liveConnection.current = undefined;
+          if (liveDrain.current === ownDrain) liveDrain.current = undefined;
+          liveWrite.clear();
+        }
         return;
       }
       closed = true;
@@ -132,22 +163,37 @@ export function Voice({ e, liveEnabled = false }: { e: Editor; liveEnabled?: boo
       window.clearTimeout(reconnectTimer);
       window.clearTimeout(timer);
       if (live) {
+        const connection = live;
         if (cancel || !liveReady) {
           session.abort();
-          live.stop();
-          liveWrite.clear();
+          connection.stop();
+          if (liveConnection.current === connection) liveConnection.current = undefined;
+          settleLive(keepDraft);
         } else {
-          // Stopping on the same selection gives the existing Live turn a
-          // short finalization window. No audio is replayed to another API.
-          void live.finish().finally(() => liveWrite.clear());
+          // Disconnect the microphone now; allow received text to settle on
+          // this destination only. A new capture can drain accepted frames
+          // without waiting through the rest of the provider window.
+          const completed = connection.finish().then(() => {
+            if (liveDrain.current !== ownDrain) return;
+            liveDrain.current = undefined;
+            if (liveConnection.current === connection) liveConnection.current = undefined;
+            settleLive(keepDraft);
+          });
+          ownDrain = liveDrain.current = {
+            id: targetId, scope,
+            cancel: () => dispose(true),
+            closeInput: () => { void connection.finish(true); return completed; },
+          };
         }
       } else if (!cancel) detector.flush();
       else session.abort();
       node?.disconnect();
       if (node) node.port.onmessage = null;
       stream?.getTracks().forEach((t) => t.stop());
-      if (ctx && ctx.state !== "closed") void ctx.close();
+      if (ctx && ctx.state !== "closed") void ctx.close().catch(() => {});
     }
+    const stopFromControl = () => { if (live) dispose(false, true); };
+    stopLive.current = stopFromControl;
     function cancel(ev: KeyboardEvent) {
       if (ev.key === "Escape" && !ev.isComposing) {
         dispose(true);
@@ -159,13 +205,13 @@ export function Voice({ e, liveEnabled = false }: { e: Editor; liveEnabled?: boo
       // Close any previously draining session before connecting another.
       liveConnection.current?.stop();
       const candidate = new LiveTranscription({
-        interim(text) {
-          if (liveValid() && !liveWrite.interim(text)) {
+        interim(text, activity) {
+          if (liveValid() && !liveWrite.interim(text, activity)) {
             fail("Text changed while dictating. Select it again to resume.");
           }
         },
-        final(text) {
-          if (liveValid() && !liveWrite.final(text)) {
+        final(text, endedActivity) {
+          if (liveValid() && !liveWrite.final(text, endedActivity)) {
             fail("Text changed while dictating. Select it again to resume.");
           }
         },
@@ -174,14 +220,16 @@ export function Voice({ e, liveEnabled = false }: { e: Editor; liveEnabled?: boo
           // A socket may disconnect after setup while the microphone
           // is still silent. Only allow the original path before PCM.
           if (recovery) {
-            fail("Connection lost again. Tap the mic to resume.");
+            fail("Connection lost again. Tap the mic to resume." +
+              (liveWrite.hasDraft() ? " Unconfirmed words were not saved." : ""));
             return;
           }
           if (candidate.sentAudio) {
             liveReady = false;
             liveWrite.restart();
             setPhase("reconnecting");
-            e.message("Connection interrupted. Wait for listening to resume.");
+            e.message("Connection interrupted. Wait for listening to resume." +
+              (liveWrite.hasDraft() ? " Your last words are still in the preview." : ""));
             // One fresh connection, still subject to the original capture deadline.
             reconnectTimer = window.setTimeout(() => {
               if (!closed && liveValid() && !document.hidden) void connectLive(true);
@@ -212,13 +260,14 @@ export function Voice({ e, liveEnabled = false }: { e: Editor; liveEnabled?: boo
         liveReady = true;
         if (recovery) {
           setPhase("listening");
-          e.message("Reconnected. Repeat any missed words.");
+          e.message("Reconnected. Repeat only words missing from the preview.");
         }
       } catch {
         candidate.stop();
         if (closed || session.signal.aborted) return;
         if (recovery) {
-          fail("Could not reconnect. Tap the mic to resume.");
+          fail("Could not reconnect. Tap the mic to resume." +
+            (liveWrite.hasDraft() ? " Unconfirmed words were not saved." : ""));
           return;
         }
         // No PCM has been streamed yet, so the old phrase route is safe.
@@ -235,6 +284,13 @@ export function Voice({ e, liveEnabled = false }: { e: Editor; liveEnabled?: boo
       }
       setPhase("starting");
       try {
+        // Let an immediately restarted mic claim the same note only after
+        // its preceding connection has delivered all already-received text.
+        const drain = liveDrain.current;
+        if (drain) {
+          await drain.closeInput();
+          if (closed || document.hidden || !liveValid()) return;
+        }
         if (!navigator.mediaDevices?.getUserMedia || !window.AudioWorkletNode) {
           fail("Open in Chrome or Safari with microphone access.");
           return;
@@ -299,7 +355,10 @@ export function Voice({ e, liveEnabled = false }: { e: Editor; liveEnabled?: boo
     return () => {
       window.clearTimeout(timer);
       window.removeEventListener("keydown", cancel, true);
-      dispose();
+      if (stopLive.current === stopFromControl) stopLive.current = undefined;
+      // A click-away, unmount, or destination change is not a request to
+      // save speculative Live words. Intentional stops have already drained.
+      if (!closed) dispose(!!live);
     };
     // Track the destination by ID, not by object identity on every edit.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -361,7 +420,10 @@ export function Voice({ e, liveEnabled = false }: { e: Editor; liveEnabled?: boo
                 "Select a photo, note or text, or drag an empty area to dictate.",
               );
           } else if (phase === "paused") retry(n => n + 1);
-          else choose("off");
+          else {
+            stopLive.current?.();
+            choose("off");
+          }
         }}
       >
         <Icon
