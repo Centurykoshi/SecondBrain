@@ -346,14 +346,19 @@
   bottom: auto;
   font-size: 12px;
 }
-.board .editor {
+.board textarea.editor[data-voice-editor] {
+  text-size-adjust: none;
+  -webkit-text-size-adjust: none;
+  letter-spacing: normal;
+  word-spacing: normal;
+  box-shadow: none;
   position: absolute;
   padding: 0;
   border: 0;
   background: none;
   resize: none;
   overflow: hidden;
-  outline: 1px dashed #2d75e58a;
+  outline: 1px solid color-mix(in srgb, var(--blue) 45%, transparent);
   border-radius: 0;
   max-width: none;
   user-select: text;

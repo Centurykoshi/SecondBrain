@@ -106,7 +106,7 @@ export function liveDestination(e: Editor, target: Shape, promote?: () => void, 
       if (!plan) return false;
       if (!commit) {
         native = area;
-        showVoiceDraft(area, plan.value, e.textEditMinimum * e.cam.zoom);
+        showVoiceDraft(area, plan.value, e.textEditMinimum * Number(area.dataset.layoutUnits || 1));
       } else {
         const blank = e.state.editArea && !area.value && e.state.edit && !e.byId.has(id);
         span.commit(plan);

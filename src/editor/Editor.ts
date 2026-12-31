@@ -35,6 +35,7 @@ import {
   expand,
   hit,
   rotate,
+  local,
   pathShape,
   resize,
   split,
@@ -246,7 +247,7 @@ export class Editor extends View {
         }
         if (!s && this.insideSelection(p, this.rect)) return;
         if (!s || (isText(s) && !s.locked))
-          this.edit(s || this.newText(p, false));
+          this.edit(s || this.newText(p, false), false, false, s ? local(s, p) : undefined);
       },
       opt,
     );
@@ -806,7 +807,9 @@ export class Editor extends View {
     return s.h > natural + 0.01 ? s.h : 0;
   }
   textEditMinimum = 0;
-  edit(s: Shape, append = false, area = false) {
+  editPoint?: Pt;
+  edit(s: Shape, append = false, area = false, point?: Pt) {
+    this.editPoint = point;
     this.tool("select");
     this.textEditMinimum = area ? s.h : this.byId.has(s.id) ? this.textMinimumHeight(s) : 0;
     if (!area) this.select([s.id]);

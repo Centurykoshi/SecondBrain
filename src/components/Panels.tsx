@@ -505,6 +505,47 @@ function Styles({ e }: Props) {
     </aside>
   );
 }
+// Use the same line breaks and character widths as the painted shape.
+function caretAt(e: Editor, shape: Shape) {
+  const point = e.editPoint, value = shape.text ?? "";
+  if (!point || !value) return value.length;
+  const ctx = e.canvas.getContext("2d")!;
+  const { n, pad, lines, h } = layout(ctx, shape);
+  const top = shape.kind === "note" ? Math.max(pad, (shape.h - h) / 2) : 0;
+  const row = Math.max(0, Math.floor((point.y - top) / (n * 1.25)));
+  if (row >= lines.length) return value.length;
+  let offset = 0;
+  for (let i = 0; i <= row; i++) {
+    const line = lines[i];
+    const start = value.indexOf(line, offset);
+    if (start < 0) return value.length;
+    if (i !== row) {
+      offset = start + line.length;
+      if (value[offset] === "\n") offset++;
+      continue;
+    }
+    const width = ctx.measureText(line).width;
+    const left = shape.align === "center" ? (shape.w - width) / 2 :
+      shape.align === "right" ? shape.w - pad - width : pad;
+    const x = point.x - left;
+    if (x <= 0) return start;
+    if (x >= width) return start + line.length;
+    const parts = typeof Intl.Segmenter === "function"
+      ? Array.from(new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(line), v => v.index)
+      : Array.from(line.matchAll(/./gu), v => v.index!);
+    parts.push(line.length);
+    let lo = 0, hi = parts.length - 1;
+    const at = (i: number) => ctx.measureText(line.slice(0, parts[i])).width;
+    while (lo + 1 < hi) {
+      const mid = (lo + hi) >> 1;
+      if (at(mid) < x) lo = mid;
+      else hi = mid;
+    }
+    return start + parts[x < (at(lo) + at(hi)) / 2 ? lo : hi];
+  }
+  return value.length;
+}
+
 export function TextEdit({ e, shape }: { e: Editor; shape: Shape }) {
   const ref = useRef<HTMLTextAreaElement>(null),
     done = useRef(false),
@@ -517,8 +558,9 @@ export function TextEdit({ e, shape }: { e: Editor; shape: Shape }) {
     const input = ref.current;
     if (!input) return;
     input.focus({ preventScroll: true });
-    if (append) input.setSelectionRange(input.value.length, input.value.length);
-    else input.select();
+    const caret = append ? input.value.length : caretAt(e, shape);
+    input.setSelectionRange(caret, caret);
+    input.scrollTop = 0;
     // System dictation overlays may temporarily move focus out of the browser.
     // Keep the active draft and caret instead of committing it on window blur.
     const focus = () => {
@@ -529,10 +571,14 @@ export function TextEdit({ e, shape }: { e: Editor; shape: Shape }) {
     };
     window.addEventListener("focus", focus);
     return () => window.removeEventListener("focus", focus);
-  }, [append]);
+  }, [append, e, shape]);
   const z = e.cam.zoom,
     p = screen(e.cam, shape),
     { pad, n, h } = layout(e.canvas.getContext("2d")!, shape);
+  // Layout before applying camera zoom. Keep native controls above small
+  // font limits and scale the whole editor around the shape's center.
+  const units = Math.max(1, 16 / n), scale = z / units;
+  const width = shape.w * units, height = shape.h * units;
   function end(cancel = false) {
     if (!done.current && ref.current && e.state.edit?.id === shape.id) {
       done.current = true;
@@ -545,6 +591,7 @@ export function TextEdit({ e, shape }: { e: Editor; shape: Shape }) {
       className={s.editor + (area ? " " + s.areaEditor + (pending ? " " + s.areaPending : "") : "")}
       aria-label={area ? "Type in selected area" : "Edit text"}
       data-voice-editor=""
+      data-layout-units={units}
       data-area-input={area ? "true" : undefined}
       data-area-pending={area && pending ? "true" : undefined}
       maxLength={200000}
@@ -577,7 +624,7 @@ export function TextEdit({ e, shape }: { e: Editor; shape: Shape }) {
           const a = ev.currentTarget;
           if (area) setPending(!a.value.trim());
           a.style.height = "auto";
-          a.style.height = Math.max(e.textEditMinimum * z, a.scrollHeight) + "px";
+          a.style.height = Math.max(e.textEditMinimum * units, a.scrollHeight) + "px";
         }
       }}
       onKeyDown={(ev) => {
@@ -600,14 +647,13 @@ export function TextEdit({ e, shape }: { e: Editor; shape: Shape }) {
         }
       }}
       style={{
-        left: p.x,
-        top: p.y,
-        width: shape.w * z,
-        height: shape.h * z,
-        padding: pad * z,
+        left: p.x + width * (scale - 1) / 2,
+        top: p.y + height * (scale - 1) / 2,
+        width, height,
+        padding: pad * units,
         paddingTop:
-          shape.kind === "note" ? Math.max(pad, (shape.h - h) / 2) * z : 0,
-        font: font(shape, n * z),
+          shape.kind === "note" ? Math.max(pad, (shape.h - h) / 2) * units : 0,
+        font: font(shape, n * units),
         lineHeight: "1.25",
         textAlign: shape.align,
         color:
@@ -617,7 +663,8 @@ export function TextEdit({ e, shape }: { e: Editor; shape: Shape }) {
             ? "#f4f5fa"
             : shape.color,
         textDecoration: shape.underline ? "underline" : "none",
-        transform: "rotate(" + shape.rotation + "rad)",
+        transformOrigin: `${width / 2}px ${height / 2}px`,
+        transform: `rotate(${shape.rotation}rad) scale(${scale})`,
         background: shape.kind === "note" ? shape.paper : shape.caption ? "#131820ba" : "transparent",
         overflowY: shape.kind === "note" ? "auto" : "hidden",
       }}
