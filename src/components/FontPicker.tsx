@@ -1,9 +1,14 @@
-import { useId, useRef, useState } from "react";
+import { useId, useRef, useState, type CSSProperties } from "react";
 import { Check, ChevronsUpDown } from "lucide-react";
 import { fonts, type Style } from "../editor/model";
 import s from "./FontPicker.module.css";
 
 type Face = Style["font"];
+// Show the true single-stroke handwriting; other typefaces keep their
+// existing previews, explicit document bold/italic styles remain untouched.
+const previewStyle = (face: Face): CSSProperties => face === "Koshi Ink"
+  ? { fontFamily: '"Koshi Ink", Arial, sans-serif', fontSynthesis: "none" }
+  : { fontFamily: face };
 export function FontPicker({
   value,
   on,
@@ -58,7 +63,7 @@ export function FontPicker({
           }
         }}
       >
-        <span style={{ fontFamily: value }}>{value}</span>
+        <span style={previewStyle(value)}>{value}</span>
         <ChevronsUpDown />
       </button>
       <div
@@ -111,7 +116,7 @@ export function FontPicker({
               on(face);
             }}
           >
-            <span style={{ fontFamily: face }}>Aa</span>
+            <span style={previewStyle(face)}>Aa</span>
             {face}
             {face === value && <Check />}
           </button>

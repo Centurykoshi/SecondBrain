@@ -135,7 +135,9 @@ function Sample({ e }: { e: Editor }) {
         </svg>
         <div
           className={s.sampleText}
-          style={{ fontFamily: e.prefs.writingFont ?? "Koshi Ink" }}
+          style={(e.prefs.writingFont ?? "Koshi Ink") === "Koshi Ink"
+            ? { fontFamily: '"Koshi Ink", Arial, sans-serif', fontSynthesis: "none" }
+            : { fontFamily: e.prefs.writingFont }}
         >
           Mountain study
         </div>

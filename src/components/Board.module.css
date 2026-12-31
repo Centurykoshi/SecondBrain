@@ -2064,3 +2064,11 @@
   background: color-mix(in srgb, var(--blue) 7%, transparent) !important;
   caret-color: transparent;
 }
+
+/* Monoline is a true regular-only font. Keep UI labels from acquiring
+   synthetic unequal stroke thickness when handwriting menus are enabled.
+   The canvas and actual text editing styles remain independent. */
+.board[data-monoline-menus] :is(button, select, input, label, h1, h2, h3, h4, p, small, strong),
+.board[data-monoline-menus] .preferences > header > div {
+  font-synthesis: none;
+}

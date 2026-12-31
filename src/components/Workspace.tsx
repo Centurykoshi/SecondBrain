@@ -166,6 +166,8 @@ export default function Workspace({
   const focused = u.focusMode && !popup && !showStyles;
   const sidebar = u.sidebar && !focused;
   const walking = !!e.walking;
+  const menuFont = e.prefs.fontInMenus ? e.prefs.writingFont ?? "Koshi Ink" : undefined;
+  const monolineMenus = menuFont === "Koshi Ink";
   useLayoutEffect(() => {
     e.resizeView();
   }, [e, sidebar, walking]);
@@ -174,8 +176,14 @@ export default function Workspace({
     <MotionConfig reducedMotion={e.reduce ? "always" : "user"}>
       <main
         style={
-          {...chrome(e.prefs,dark), fontFamily: e.prefs.fontInMenus ? e.prefs.writingFont : undefined} as React.CSSProperties
+          {
+            ...chrome(e.prefs, dark),
+            fontFamily: monolineMenus
+              ? '"Koshi Ink", Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif'
+              : menuFont,
+          } as React.CSSProperties
         }
+        data-monoline-menus={monolineMenus || undefined}
         className={s.board + " " + (dark ? s.dark : "")}
         onPointerDown={(ev) => {
           if (
