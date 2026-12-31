@@ -85,7 +85,7 @@ test("formatter enforces owner access and rejects rewritten speech", async () =>
   const { POST } = await import("../../src/app/api/dictate/format/route");
   const source = "please do not call";
   const request = () => new Request("http://internal:3000/api/dictate/format", {
-    method: "POST", body: source, headers: { origin: "https://secondbrain.example",
+    method: "POST", body: source, headers: { origin: "https://secondbraindump.example",
       "x-live-dictation": "1", "content-length": String(source.length) },
   });
   synthetic.session.mockResolvedValue(null);
@@ -96,6 +96,8 @@ test("formatter enforces owner access and rejects rewritten speech", async () =>
     synthetic.upstream.mockImplementationOnce(async () => Response.json({
       candidates: [{content: {parts:[{text:value}]}}],
     }));
-    expect(await (await POST(request())).json()).toEqual({text: value.includes("not") ? value : source});
+    const response = await POST(request());
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({text: value.includes("not") ? value : source});
   }
 });
