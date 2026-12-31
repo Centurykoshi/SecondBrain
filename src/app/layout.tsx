@@ -1,4 +1,5 @@
 import "./ink.css";
+import "./menu-handwriting.css";
 export const metadata = {
   title: "Second Brain",
   description: "A private canvas for images, notes and sketches.",

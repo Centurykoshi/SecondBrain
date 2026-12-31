@@ -132,6 +132,11 @@ test("handwriting keeps navigation legible and uses one scroll area", async ({pa
   const zoom=await p.evaluate(()=>window.paperboard.cam.zoom);
   if (!(await p.getByLabel("Workspace sidebar").count())) await button("Toggle sidebar").click();
   const rail=p.getByLabel("Workspace sidebar");
+  const paper=rail.getByRole("button",{name:"New paper",exact:true});
+  await expect(paper).toHaveCSS("font-family", /Centuries Menu/);
+  await expect(paper).toHaveCSS("font-size", "18px");
+  await expect(rail.locator("kbd").first()).toHaveCSS("font-family", /system-ui/);
+  expect(await p.evaluate(async () => (await document.fonts.load('18px "Centuries Menu"')).length)).toBeGreaterThan(0);
   await rail.getByRole("button",{name:"Manage"}).click();
   expect(await rail.evaluate(n=>[...n.querySelectorAll("*")].filter(el=>el.scrollHeight>el.clientHeight && ["scroll","auto"].includes(getComputedStyle(el).overflowY)).length)).toBe(0);
   expect(await p.evaluate(()=>window.paperboard.cam.zoom)).toBe(zoom);
