@@ -1,3 +1,4 @@
+import { Activity } from "./voiceAudio";
 // The server mints an ephemeral, single-use token for this exact setup.
 // Browser code never receives the durable Gemini key.
 const base = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained";
@@ -19,7 +20,10 @@ export class LiveTranscription {
   private frames: Int16Array[] = [];
   private pre: Int16Array[] = [];
   private speaking = false;
+  private readonly detector = new Activity();
   private quiet = 0;
+  get accepting() { return this.ready && !this.closed && !this.wireEnded && !this.ending; }
+  denied = false;
   private ready = false;
   private ending = false;
   private closed = false;
@@ -57,7 +61,10 @@ export class LiveTranscription {
       clearTimeout(timeout);
       signal.removeEventListener("abort", cancelRequest);
     }
-    if (!response.ok) throw Error("Live unavailable");
+    if (!response.ok) {
+      this.denied = response.status >= 400 && response.status < 500;
+      throw Error("Live unavailable");
+    }
     const { token, expiresAt } = await response.json();
     if (signal.aborted || this.closed || typeof token !== "string" ||
         !token.startsWith("auth_tokens/") || typeof expiresAt !== "number") throw Error("Live unavailable");
@@ -153,9 +160,7 @@ export class LiveTranscription {
 
   push(frame: Int16Array) {
     if (!this.ready || this.closed || this.wireEnded || this.ending || !frame.length) return;
-    let sum = 0;
-    for (const x of frame) sum += x * x;
-    const voiced = Math.sqrt(sum / frame.length) > 300;
+    const voiced = this.detector.detect(frame);
     if (!this.speaking) {
       if (!voiced) {
         this.pre.push(frame);
@@ -170,11 +175,12 @@ export class LiveTranscription {
     }
     this.frames.push(frame);
     this.quiet = voiced ? 0 : this.quiet + 1;
-    if (this.frames.length >= 5) this.flush();
-    if (this.quiet >= 36) {
+    if (this.frames.length >= 4) this.flush(true);
+    if (this.quiet >= this.detector.pauseFrames) {
       this.flush(true);
       this.endAudio();
       this.speaking = false;
+      this.detector.end();
       this.quiet = 0;
     }
   }
@@ -194,6 +200,7 @@ export class LiveTranscription {
     }
     if (this.closed || !this.ready) { this.stop(); return Promise.resolve(); }
     this.ending = true;
+    clearTimeout(this.stopTimer);
     this.finishPromise = new Promise<void>((resolve) => {
       this.completeFinish = resolve;
       this.flush(true);

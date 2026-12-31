@@ -1,3 +1,4 @@
+import { Activity } from "./voiceAudio";
 import type { Editor } from "../editor/Editor";
 import { shape, defaults, type Shape } from "../editor/model";
 import { layout } from "../editor/render";
@@ -33,6 +34,7 @@ export function wave(frames: Int16Array[]) {
 
 // Keep 240 ms before speech so that initial consonants survive the gate.
 export function phrases(send: (frames: Int16Array[]) => void) {
+  const activity = new Activity();
   let frames: Int16Array[] = [],
     speech = 0,
     quiet = 0;
@@ -40,20 +42,19 @@ export function phrases(send: (frames: Int16Array[]) => void) {
     if (speech >= 6) send(frames);
     frames = [];
     speech = quiet = 0;
+    activity.end();
   }
   return {
     flush,
     push(frame: Int16Array) {
-      let sum = 0;
-      for (const f of frame) sum += f * f;
       frames.push(frame);
-      if (Math.sqrt(sum / frame.length) > 300) {
+      if (activity.detect(frame)) {
         speech++;
         quiet = 0;
       } else quiet++;
       if (!speech && frames.length > 12) frames.shift();
       if (
-        (quiet >= 36 && speech) ||
+        (quiet >= activity.pauseFrames && speech) ||
         frames.length >= 700 ||
         (frames.length >= 420 && quiet >= 12)
       )

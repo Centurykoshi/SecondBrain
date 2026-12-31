@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from "react";
 import { Mic, MicOff, AudioLines, LoaderCircle } from "lucide-react";
 import type { Editor } from "../editor/Editor";
 import { destination, phrases, wave } from "../features/dictation";
+import { ClipQueue, PendingAudio } from "../features/voiceAudio";
 import { LiveTranscription } from "../features/liveTranscription";
 import { liveDestination } from "../features/liveDestination";
 import s from "./Board.module.css";
@@ -82,8 +83,9 @@ export function Voice({ e, liveEnabled = false }: { e: Editor; liveEnabled?: boo
     const write = destination(e, target);
     const liveWrite = liveDestination(e, target);
     const session = new AbortController();
-    let reconnectTimer: number | undefined;
+    let reconnectTimer: number | undefined, timer: number | undefined;
     let live: LiveTranscription | undefined, liveReady = false;
+    let backlogDone: (() => void) | undefined;
     let ownDrain: LiveDrain | undefined;
     const epoch = generation.current;
     let closed = false,
@@ -91,8 +93,10 @@ export function Voice({ e, liveEnabled = false }: { e: Editor; liveEnabled?: boo
     let ctx: AudioContext | undefined,
       stream: MediaStream | undefined,
       node: AudioWorkletNode | undefined;
-    let chain = Promise.resolve(),
-      queued = 0;
+    const clips = new ClipQueue();
+    const waiting = new PendingAudio();
+    let writing = false, retries = 0, stopping = false, rotating = false;
+    let pump: number | undefined;
     const valid = () => !discard && epoch === generation.current &&
       e.board.id + "/" + e.pid === scope;
     const liveValid = () => valid() && liveWrite.valid();
@@ -104,37 +108,51 @@ export function Voice({ e, liveEnabled = false }: { e: Editor; liveEnabled?: boo
         dispose(true);
       }
     };
+    async function sendClips() {
+      if (writing) return;
+      writing = true;
+      if (!closed) setPhase("writing");
+      try {
+        while (valid()) {
+          const frames = clips.next();
+          if (!frames || (!e.byId.has(targetId) && e.state.edit?.id !== targetId)) break;
+          const request = new AbortController();
+          const abort = () => request.abort();
+          session.signal.addEventListener("abort", abort, { once: true });
+          const timeout = window.setTimeout(abort, 24000);
+          try {
+            const result = await fetch("/api/dictate", {
+              method: "POST", headers: { "Content-Type": "audio/wav" },
+              body: wave(frames), signal: request.signal,
+            });
+            const data = await result.json();
+            if (!result.ok) {
+              fail(data.error || "Voice typing paused. Try again.");
+              return;
+            }
+            if (valid() && data.text && (e.byId.has(targetId) || e.state.edit?.id === targetId))
+              write(data.text);
+          } finally {
+            window.clearTimeout(timeout);
+            session.signal.removeEventListener("abort", abort);
+          }
+        }
+      } catch {
+        fail("Voice typing lost its connection. Please try again.");
+      } finally {
+        writing = false;
+        if (!closed) setPhase("listening");
+      }
+    }
     const detector = phrases((frames) => {
       if (!valid()) return;
-      if (queued >= 3) {
-        fail("Transcription is falling behind. Pause and try again.");
+      if (!clips.put(frames)) {
+        e.message("A minute of speech is waiting. Finishing queued phrases. Repeat the last phrase.");
+        setPhase("paused");
+        dispose();
         return;
       }
-      queued++;
-      if (!closed) setPhase("writing");
-      chain = chain
-        .then(async () => {
-          if (!valid() || (!e.byId.has(target.id) && e.state.edit?.id !== target.id)) return;
-          const result = await fetch("/api/dictate", {
-            method: "POST",
-            headers: { "Content-Type": "audio/wav" },
-            body: wave(frames),
-            signal: AbortSignal.timeout(24000),
-          });
-          const data = await result.json();
-          if (!result.ok) {
-            fail(data.error || "Voice typing paused. Try again.");
-            return;
-          }
-          if (valid() && data.text && (e.byId.has(target.id) || e.state.edit?.id === target.id)) write(data.text);
-        })
-        .catch(() =>
-          fail("Voice typing lost its connection. Please try again."),
-        )
-        .finally(() => {
-          queued--;
-          if (!closed && !queued) setPhase("listening");
-        });
+      void sendClips();
     });
     function settleLive(keepDraft: boolean) {
       if (liveValid() && liveWrite.hasDraft()) {
@@ -159,7 +177,11 @@ export function Voice({ e, liveEnabled = false }: { e: Editor; liveEnabled?: boo
         return;
       }
       closed = true;
+      const release = backlogDone;
+      if (release && liveDrain.current === ownDrain) liveDrain.current = undefined;
       discard = cancel;
+      window.clearTimeout(pump);
+      waiting.clear();
       window.clearTimeout(reconnectTimer);
       window.clearTimeout(timer);
       if (live) {
@@ -169,11 +191,13 @@ export function Voice({ e, liveEnabled = false }: { e: Editor; liveEnabled?: boo
           connection.stop();
           if (liveConnection.current === connection) liveConnection.current = undefined;
           settleLive(keepDraft);
+          release?.();
         } else {
           // Disconnect the microphone now; allow received text to settle on
           // this destination only. A new capture can drain accepted frames
           // without waiting through the rest of the provider window.
           const completed = connection.finish().then(() => {
+            release?.();
             if (liveDrain.current !== ownDrain) return;
             liveDrain.current = undefined;
             if (liveConnection.current === connection) liveConnection.current = undefined;
@@ -192,7 +216,26 @@ export function Voice({ e, liveEnabled = false }: { e: Editor; liveEnabled?: boo
       stream?.getTracks().forEach((t) => t.stop());
       if (ctx && ctx.state !== "closed") void ctx.close().catch(() => {});
     }
-    const stopFromControl = () => { if (live) dispose(false, true); };
+    const stopFromControl = () => {
+      if (!live) return;
+      if (liveReady && live.accepting && waiting.size) {
+        // Stop capture immediately. Allow only the existing connection to
+        // consume the bounded backlog. A selection change cancels the drain.
+        stopping = true;
+        stream?.getTracks().forEach(track => track.stop());
+        let release!: () => void;
+        const drained = new Promise<void>(resolve => { release = resolve; });
+        backlogDone = release;
+        ownDrain = liveDrain.current = {
+          id: targetId, scope, cancel: () => dispose(true),
+          closeInput: () => { dispose(false, true); return drained; },
+        };
+        flushWaiting();
+      } else {
+        if (waiting.size && !liveReady) e.message("Stopped before buffered speech could be sent.");
+        dispose(false, true);
+      }
+    };
     stopLive.current = stopFromControl;
     function cancel(ev: KeyboardEvent) {
       if (ev.key === "Escape" && !ev.isComposing) {
@@ -201,53 +244,81 @@ export function Voice({ e, liveEnabled = false }: { e: Editor; liveEnabled?: boo
       }
     }
     window.addEventListener("keydown", cancel, true);
+    function deliver(frame: Int16Array) {
+      if (!live) detector.push(frame);
+      else if (liveReady && live.accepting && !waiting.size) live.push(frame);
+      else if (!waiting.add(frame)) {
+        e.message("Voice connection stalled. Check the last words and tap the mic to resume.");
+        setPhase("paused");
+        dispose(false, true);
+      }
+    }
+    function flushWaiting() {
+      window.clearTimeout(pump);
+      if (closed || !liveValid() || document.hidden) return;
+      if (!live) {
+        while (waiting.size && !closed) for (const frame of waiting.take()) detector.push(frame);
+      } else if (liveReady && live.accepting) {
+        for (const frame of waiting.take()) live.push(frame);
+      } else return;
+      if (waiting.size) pump = window.setTimeout(flushWaiting, 20);
+      else if (stopping) dispose(false, true);
+    }
+    function reconnect(denied = false) {
+      if (closed || !liveValid()) return;
+      liveReady = false;
+      if (denied || retries >= 3) {
+        e.message("Live voice unavailable. Check the last words and tap the mic to resume.");
+        setPhase("paused");
+        dispose(false, true);
+        return;
+      }
+      setPhase("reconnecting");
+      const delay = 550 * (1 << retries++);
+      reconnectTimer = window.setTimeout(() => {
+        if (!closed && liveValid() && !document.hidden) void connectLive(true);
+      }, delay);
+    }
+    async function renew(connection: LiveTranscription) {
+      if (closed || stopping || rotating || live !== connection) return;
+      rotating = true;
+      liveReady = false;
+      setPhase("reconnecting");
+      await connection.finish();
+      rotating = false;
+      if (closed || !liveValid() || live !== connection || document.hidden) return;
+      liveWrite.restart();
+      retries = 0;
+      await connectLive(true);
+    }
+    function batchFallback() {
+      live = undefined;
+      liveConnection.current = undefined;
+      liveReady = false;
+      liveWrite.clear();
+      e.message("Live voice typing is unavailable. Using the original voice transcription.");
+      setPhase("listening");
+      flushWaiting();
+    }
     async function connectLive(recovery: boolean) {
-      // Close any previously draining session before connecting another.
       liveConnection.current?.stop();
       const candidate = new LiveTranscription({
         interim(text, activity) {
-          if (liveValid() && !liveWrite.interim(text, activity)) {
+          if (live === candidate && liveValid() && !liveWrite.interim(text, activity))
             fail("Text changed while dictating. Select it again to resume.");
-          }
         },
         final(text, endedActivity) {
-          if (liveValid() && !liveWrite.final(text, endedActivity)) {
+          if (live === candidate && liveValid() && !liveWrite.final(text, endedActivity))
             fail("Text changed while dictating. Select it again to resume.");
-          }
         },
         failed() {
           if (closed || live !== candidate) return;
-          // A socket may disconnect after setup while the microphone
-          // is still silent. Only allow the original path before PCM.
-          if (recovery) {
-            fail("Connection lost again. Tap the mic to resume." +
-              (liveWrite.hasDraft() ? " Unconfirmed words were not saved." : ""));
-            return;
-          }
-          if (candidate.sentAudio) {
-            liveReady = false;
-            liveWrite.restart();
-            setPhase("reconnecting");
-            e.message("Connection interrupted. Wait for listening to resume." +
-              (liveWrite.hasDraft() ? " Your last words are still in the preview." : ""));
-            // One fresh connection, still subject to the original capture deadline.
-            reconnectTimer = window.setTimeout(() => {
-              if (!closed && liveValid() && !document.hidden) void connectLive(true);
-            }, 750);
-            return;
-          }
-          live = undefined;
-          liveReady = false;
-          if (liveConnection.current === candidate) liveConnection.current = undefined;
-          liveWrite.clear();
-          e.message("Live voice typing is unavailable. Using the original voice transcription.");
+          if (stopping) { liveReady = false; dispose(false, true); return; }
+          if (!recovery && !candidate.sentAudio) { batchFallback(); return; }
+          liveWrite.restart();
+          reconnect();
         },
-        expiring() {
-          if (closed) return;
-          dispose();
-          setPhase("paused");
-          e.message("Voice session ended. Tap the mic to resume.");
-        },
+        expiring() { void renew(candidate); },
       });
       live = candidate;
       liveConnection.current = candidate;
@@ -258,22 +329,13 @@ export function Voice({ e, liveEnabled = false }: { e: Editor; liveEnabled?: boo
           return;
         }
         liveReady = true;
-        if (recovery) {
-          setPhase("listening");
-          e.message("Reconnected. Repeat only words missing from the preview.");
-        }
+        setPhase("listening");
+        flushWaiting();
       } catch {
         candidate.stop();
-        if (closed || session.signal.aborted) return;
-        if (recovery) {
-          fail("Could not reconnect. Tap the mic to resume." +
-            (liveWrite.hasDraft() ? " Unconfirmed words were not saved." : ""));
-          return;
-        }
-        // No PCM has been streamed yet, so the old phrase route is safe.
-        live = undefined;
-        if (liveConnection.current === candidate) liveConnection.current = undefined;
-        e.message("Live voice typing is unavailable. Using the original voice transcription.");
+        if (closed || session.signal.aborted || live !== candidate) return;
+        if (recovery) reconnect(candidate.denied);
+        else batchFallback();
       }
     }
     async function start() {
@@ -315,33 +377,19 @@ export function Voice({ e, liveEnabled = false }: { e: Editor; liveEnabled?: boo
           fail("Tap the mic to resume voice typing.");
           return;
         }
-        // Guests and accounts outside the rollout use the existing batch
-        // microphone flow without a token request or an unavailable warning.
-        if (liveEnabled) {
-          await connectLive(false);
-        }
-        if (closed) return;
         const source = context.createMediaStreamSource(stream);
         node = new AudioWorkletNode(context, "voice-input");
         node.port.onmessage = (ev) => {
-          if (!closed && !document.hidden) {
-            if (!live) detector.push(ev.data);
-            else if (liveReady) live.push(ev.data); // Drop frames during reconnect.
-          }
+          if (!closed && !stopping && !document.hidden) deliver(ev.data);
         };
         source.connect(node);
         node.connect(context.destination);
         stream.getAudioTracks()[0].onended = () => {
-          if (!closed) fail("Microphone disconnected.");
+          if (!closed && !stopping) fail("Microphone disconnected.");
         };
-        setPhase("listening");
-        timer = window.setTimeout(() => {
-          dispose();
-          setPhase("paused");
-          e.message(
-            "Voice paused after two minutes. Tap the mic to resume.",
-          );
-        }, 120000);
+        // Capture first so speech during token setup is available in either mode.
+        if (liveEnabled) void connectLive(false);
+        else setPhase("listening");
       } catch (err) {
         if (!closed)
           fail(
@@ -351,14 +399,14 @@ export function Voice({ e, liveEnabled = false }: { e: Editor; liveEnabled?: boo
           );
       }
     }
-    let timer = window.setTimeout(start, e.state.editArea ? 0 : 120);
+    timer = window.setTimeout(start, e.state.editArea ? 0 : 120);
     return () => {
       window.clearTimeout(timer);
       window.removeEventListener("keydown", cancel, true);
       if (stopLive.current === stopFromControl) stopLive.current = undefined;
       // A click-away, unmount, or destination change is not a request to
       // save speculative Live words. Intentional stops have already drained.
-      if (!closed) dispose(!!live);
+      if (!closed && !stopping) dispose(!!live);
     };
     // Track the destination by ID, not by object identity on every edit.
     // eslint-disable-next-line react-hooks/exhaustive-deps

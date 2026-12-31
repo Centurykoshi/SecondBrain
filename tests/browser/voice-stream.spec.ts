@@ -150,11 +150,15 @@ test("disconnect after audio keeps confirmed text and never falls back to batch"
   final(h.peers[1], "New words.");
   await expect.poll(async () => (await shapes(p)).map(x => x.text)).toEqual(["Already saved. New words."]);
   h.peers[1].ws.close({ code: 1011 });
+  await expect.poll(() => h.peers.length).toBe(3);
+  h.peers[2].ws.close({ code: 1011 });
+  await expect.poll(() => h.peers.length).toBe(4);
+  h.peers[3].ws.close({ code: 1011 });
   await expect(p.getByRole("button", { name: "Resume voice typing" })).toBeVisible();
   expect(await p.evaluate(() => localStorage.getItem("second-brain:voice-v1"))).toBe("on");
-  expect(h.count()).toEqual({ tokens: 2, batch: 0 });
+  expect(h.count()).toEqual({ tokens: 4, batch: 0 });
   await p.getByRole("button", { name: "Resume voice typing" }).click();
-  await expect.poll(() => h.peers.length).toBe(3);
+  await expect.poll(() => h.peers.length).toBe(5);
 });
 test("manual mute cancels pending recovery", async ({ page: p }) => {
   const h = await setup(p); await begin(p); await tone(p, true);
@@ -332,4 +336,31 @@ test("Stop keeps both pause-separated drafts without any Gemini final", async ({
   await expect.poll(async () => (await shapes(p)).map(({ text }) => text)).toEqual(["First thought Second thought"]);
   await expect(p.getByText("Kept the last live words. Check them for accuracy.")).toBeVisible();
   expect(h.count()).toEqual({ tokens: 1, batch: 0 });
+});
+
+test("speech during reconnect is forwarded once to the new stream", async ({ page: p }) => {
+  const h = await setup(p); await begin(p); await tone(p, true);
+  await expect.poll(() => h.peers[0]?.audio ?? 0).toBeGreaterThan(0);
+  await tone(p, false);
+  await expect.poll(() => h.peers[0].ends).toBe(1);
+  h.peers[0].ws.close({ code: 1011 });
+  await expect(p.getByRole("button", { name: /Reconnecting ·/ })).toBeVisible();
+  await tone(p, true); await p.waitForTimeout(240); await tone(p, false);
+  await expect.poll(() => h.peers[1]?.audio ?? 0).toBeGreaterThan(1);
+  await expect.poll(() => h.peers[1]?.ends).toBe(1);
+  expect(h.count()).toEqual({ tokens: 2, batch: 0 });
+});
+
+test("renewal drains older finals and accepts speech during handoff", async ({ page: p }) => {
+  const h = await setup(p); await begin(p); await tone(p, true);
+  await expect.poll(() => h.peers[0]?.audio ?? 0).toBeGreaterThan(0);
+  await tone(p, false);
+  h.peers[0].ws.send(JSON.stringify({ goAway: {} }));
+  await expect(p.getByRole("button", { name: /Reconnecting ·/ })).toBeVisible();
+  final(h.peers[0], "First.");
+  await tone(p, true); await p.waitForTimeout(300); await tone(p, false);
+  await expect.poll(() => h.peers[1]?.audio ?? 0, { timeout: 8000 }).toBeGreaterThan(0);
+  final(h.peers[1], "Second.");
+  await expect.poll(async () => (await shapes(p)).map(x => x.text)).toEqual(["First. Second."]);
+  expect(h.count()).toEqual({ tokens: 2, batch: 0 });
 });
