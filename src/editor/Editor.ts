@@ -1,3 +1,4 @@
+import { confirmedVoiceText } from "../features/liveDraft";
 import { Cloud, type Account } from "../storage/cloud";
 import {
   chord,
@@ -813,6 +814,10 @@ export class Editor extends View {
     this.invalidate();
   }
   finishText(s: Shape, text: string, cancel = false) {
+    if (this.state.edit?.id === s.id) {
+      const input = this.top?.parentElement?.querySelector<HTMLTextAreaElement>("textarea[data-voice-editor]");
+      if (input) text = confirmedVoiceText(input, text);
+    }
     const minimum = this.textEditMinimum;
     this.textEditMinimum = 0;
     this.ui.setState({ edit: undefined, editAppend: false, editArea: false });

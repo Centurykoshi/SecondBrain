@@ -1,3 +1,4 @@
+import { restoreVoiceDraft } from "../features/liveDraft";
 import {Appearance, ColorField} from "./Appearance";
 import {isDark} from "../editor/appearance";
 import { useState, useEffect, useLayoutEffect, useRef, type CSSProperties } from "react";
@@ -560,7 +561,11 @@ export function TextEdit({ e, shape }: { e: Editor; shape: Shape }) {
           else if (document.activeElement !== ref.current) end();
         });
       }}
+      onBeforeInput={(ev) => restoreVoiceDraft(ev.currentTarget)}
+      onPaste={(ev) => restoreVoiceDraft(ev.currentTarget)}
+      onCut={(ev) => restoreVoiceDraft(ev.currentTarget)}
       onCompositionStart={(ev) => {
+        restoreVoiceDraft(ev.currentTarget);
         if (area) ev.currentTarget.dataset.areaComposing = "true";
       }}
       onCompositionEnd={(ev) => {
@@ -575,6 +580,13 @@ export function TextEdit({ e, shape }: { e: Editor; shape: Shape }) {
         }
       }}
       onKeyDown={(ev) => {
+        const hadDraft = !ev.nativeEvent.isComposing && restoreVoiceDraft(ev.currentTarget);
+        // The invisible empty marquee normally allows first-key canvas
+        // shortcuts. Once real interim words are visible, however, a manual
+        // typing gesture belongs to this editor, not a canvas tool change.
+        if (hadDraft && !ev.ctrlKey && !ev.metaKey && !ev.altKey &&
+            (ev.key.length === 1 || ["Backspace", "Delete", "Enter", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(ev.key)))
+          ev.stopPropagation();
         if (ev.nativeEvent.isComposing || ev.keyCode === 229 || ev.currentTarget.dataset.areaComposing === "true") return;
         if (
           ev.key === "Escape" ||

@@ -90,12 +90,14 @@ const tools = [
 ] as const;
 export default function Workspace({
   account,
+  liveVoiceEnabled = false,
   accountsEnabled = false,
   deviceMode = false,
   googleEnabled = false,
   initialGoogleError = false,
 }: {
   account?: Account;
+  liveVoiceEnabled?: boolean;
   accountsEnabled?: boolean;
   deviceMode?: boolean;
   googleEnabled?: boolean;
@@ -270,7 +272,7 @@ export default function Workspace({
                   </div>
                 )}
               </div>
-              <Voice e={e} />
+              <Voice e={e} liveEnabled={liveVoiceEnabled} />
               <SaveStatus e={e} />
               <button
                 className={s.share + " " + s.blue}
