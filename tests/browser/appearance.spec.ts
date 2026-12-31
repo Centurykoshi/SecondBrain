@@ -14,16 +14,20 @@ test("writing font and paper pattern survive reopening and portable backup", asy
     await btn("Settings").click();
   };
   await settings();
-  const font = p.getByLabel("Default font", { exact: true });
-  await expect(font).toHaveValue("Koshi Ink");
+  const font = btn("Default font");
+  await expect(font).toHaveText("Koshi Ink");
   expect(
     await p.evaluate(
       async () => (await document.fonts.load('24px "Koshi Ink"')).length,
     ),
   ).toBeGreaterThan(0);
   await btn("Dots").click();
+  await btn("Zoom preview in").click();
+  await expect(btn("Reset preview zoom")).toHaveText("200%");
+  await btn("Reset preview zoom").click();
   await p.screenshot({ path: info.outputPath("appearance.png") });
-  await font.selectOption("Georgia");
+  await font.click();
+  await p.getByRole("option", { name: "Georgia" }).click();
   await p.getByLabel("Use this font in menus too").check();
   await p.getByLabel("Spacing", { exact: true }).press("ArrowRight");
   await p.keyboard.press("Escape");
@@ -40,7 +44,8 @@ test("writing font and paper pattern survive reopening and portable backup", asy
   ).toEqual(["Georgia", true, "Dots", 21]);
   await settings();
   await btn("Squares").click();
-  await font.selectOption("Koshi Ink");
+  await font.click();
+  await p.getByRole("option", { name: "Koshi Ink" }).click();
   await p.keyboard.press("Escape");
   await p.evaluate(() => window.paperboard.flush());
   await p.reload();

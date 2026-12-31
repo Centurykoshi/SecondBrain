@@ -5,14 +5,13 @@ import {
   Monitor,
   RotateCcw,
   Pencil,
-  MousePointer2,
-  Type,
-  Image,
-  Folder,
-  FileText,
+  Minus,
+  Plus,
   SlidersHorizontal,
 } from "lucide-react";
-import { fonts } from "../editor/model";
+import { useLayoutEffect, useState, useRef } from "react";
+import { FontPicker } from "./FontPicker";
+import { texture } from "../editor/paper";
 import type { Editor } from "../editor/Editor";
 import { isDark, patternStyle, patterns } from "../editor/appearance";
 import s from "./Appearance.module.css";
@@ -81,41 +80,38 @@ export function ColorField({
   );
 }
 function Sample({ e }: { e: Editor }) {
-  const { kind, spacing, size, ink } = patternStyle(e.prefs, e.bg);
-  const grid = (direction: string) =>
-    "linear-gradient(" + direction + ", " + ink + " 1px,transparent 1px)";
-  const pattern =
-    kind === "Dots"
-      ? "radial-gradient(circle," +
-        ink +
-        " " +
-        size / 2 +
-        "px,transparent " +
-        (size / 2 + 0.35) +
-        "px)"
-      : kind === "Squares"
-        ? grid("to right") + "," + grid("to bottom")
-        : kind === "Notebook"
-          ? grid("to bottom")
-          : "none";
+  const [zoom, setZoom] = useState(1);
+  const ref = useRef<HTMLCanvasElement>(null);
+  const grid = patternStyle(e.prefs, e.bg);
+  useLayoutEffect(() => {
+    const canvas = ref.current!;
+    function draw() {
+      const { clientWidth: w, clientHeight: h } = canvas;
+      const ratio = window.devicePixelRatio || 1;
+      canvas.width = Math.round(w * ratio);
+      canvas.height = Math.round(h * ratio);
+      const c = canvas.getContext("2d")!;
+      const x = grid.spacing * 2 - (w * 0.115) / zoom,
+        y = (-h * 0.72) / zoom;
+      c.setTransform(
+        zoom * ratio,
+        0,
+        0,
+        zoom * ratio,
+        -x * zoom * ratio,
+        -y * zoom * ratio,
+      );
+      texture(c, { x, y, w: w / zoom, h: h / zoom }, grid.kind, zoom, grid);
+    }
+    const observer = new ResizeObserver(draw);
+    observer.observe(canvas);
+    draw();
+    return () => observer.disconnect();
+  }, [grid.kind, grid.ink, grid.margin, grid.spacing, grid.size, zoom]);
   return (
     <div className={s.preview} aria-label="Live workspace preview">
-      <div className={s.miniSide}>
-        <strong>Workspace</strong>
-        <div>
-          <Folder /> Sketchbook
-        </div>
-        <div>
-          <FileText /> Mountains
-        </div>
-      </div>
-      <div
-        className={s.sample}
-        style={{
-          backgroundImage: pattern,
-          backgroundSize: spacing + "px " + spacing + "px",
-        }}
-      >
+      <canvas ref={ref} aria-hidden="true" />
+      <div className={s.artwork} style={{ transform: "scale(" + zoom + ")" }}>
         <svg
           className={s.art}
           viewBox="0 0 400 130"
@@ -137,12 +133,31 @@ function Sample({ e }: { e: Editor }) {
             />
           </g>
         </svg>
-        <div className={s.miniTools}>
-          <MousePointer2 />
-          <Pencil />
-          <Type />
-          <Image />
+        <div
+          className={s.sampleText}
+          style={{ fontFamily: e.prefs.writingFont ?? "Koshi Ink" }}
+        >
+          Mountain study
         </div>
+      </div>
+      <div className={s.miniTools}>
+        <button
+          aria-label="Zoom preview out"
+          disabled={zoom <= 0.5}
+          onClick={() => setZoom(zoom / 2)}
+        >
+          <Minus />
+        </button>
+        <button aria-label="Reset preview zoom" onClick={() => setZoom(1)}>
+          {zoom * 100}%
+        </button>
+        <button
+          aria-label="Zoom preview in"
+          disabled={zoom >= 4}
+          onClick={() => setZoom(zoom * 2)}
+        >
+          <Plus />
+        </button>
       </div>
     </div>
   );
@@ -193,209 +208,215 @@ export function Appearance({ e }: { e: Editor }) {
     e.pref({ background, paper: "Custom", pattern: grid.kind });
   return (
     <div className={s.look}>
-      <div className={s.mode}>
-        {(
-          [
-            ["Light", Sun],
-            ["Dark", Moon],
-            ["System", Monitor],
-          ] as const
-        ).map(([theme, Icon]) => (
-          <button
-            key={theme}
-            aria-pressed={p.theme === theme}
-            onClick={() => {
-              e.pref({ theme });
-              void e.flush();
-            }}
-          >
-            <Icon />
-            {theme}
-          </button>
-        ))}
-      </div>
-      <Sample e={e} />
-      <div className={s.row}>
-        <strong>Canvas</strong>
-        <div className={s.line}>
-          <div className={s.swatches}>
-            {Object.entries(presets).map(([name, color]) => (
-              <button
-                key={name}
-                title={name}
-                aria-label={name}
-                aria-pressed={e.bg === color}
-                style={{
-                  backgroundColor: color,
-                  color: isDark(color) ? "white" : "#1a1c23",
-                }}
-                onClick={() =>
-                  name === "White" || name === "Charcoal"
-                    ? e.pref({ paper: name, pattern: grid.kind })
-                    : setColor(color)
-                }
-              >
-                {e.bg === color && <Check />}
-              </button>
-            ))}
-          </div>
-          <ColorField
-            label="Custom"
-            hexLabel="Hex color"
-            color={e.bg}
-            on={setColor}
+      <div className={s.left}>
+        <Sample e={e} />
+        <div className={s.typeBlock}>
+          <FontPicker
+            value={p.writingFont ?? "Koshi Ink"}
+            on={(writingFont) => e.pref({ writingFont })}
           />
+          <label className={s.useFont}>
+            Use this font in menus too
+            <input
+              type="checkbox"
+              checked={!!p.fontInMenus}
+              onChange={(ev) => e.pref({ fontInMenus: ev.target.checked })}
+            />
+          </label>
         </div>
       </div>
-      <div className={s.row}>
-        <strong id="font-label">Default font</strong>
-        <select aria-labelledby="font-label" className={s.fontSelect}
-          value={p.writingFont ?? "Koshi Ink"}
-          onChange={ev => e.pref({writingFont: fonts[ev.target.selectedIndex]})}>
-          {fonts.map(f => <option key={f} style={{fontFamily:f}}>{f}</option>)}
-        </select>
-      </div>
-      <div className={s.specimen} style={{fontFamily:p.writingFont ?? "Koshi Ink"}}>
-        A place for ideas
-      </div>
-      <label className={s.useFont}>
-        Use this font in menus too
-        <input type="checkbox" checked={!!p.fontInMenus}
-          onChange={ev => e.pref({fontInMenus:ev.target.checked})}/>
-      </label>
-      <div className={s.row}>
-        <strong>Pattern</strong>
+      <div className={s.controls}>
         <div className={s.mode}>
-          {patterns.map((kind) => (
+          {(
+            [
+              ["Light", Sun],
+              ["Dark", Moon],
+              ["System", Monitor],
+            ] as const
+          ).map(([theme, Icon]) => (
             <button
-              key={kind}
-              aria-pressed={grid.kind === kind}
-              onClick={() => e.pref({ pattern: kind })}
+              key={theme}
+              aria-pressed={p.theme === theme}
+              onClick={() => {
+                e.pref({ theme });
+                void e.flush();
+              }}
             >
-              {kind}
+              <Icon />
+              {theme}
             </button>
           ))}
         </div>
-      </div>
-      {grid.kind !== "Plain" && (
-        <div className={s.pattern}>
+
+        <div className={s.row}>
+          <strong>Canvas</strong>
           <div className={s.line}>
-            <strong>{grid.kind === "Dots" ? "Dot color" : "Line color"}</strong>
-            <button
-              className={s.auto}
-              aria-pressed={!p.patternColor}
-              onClick={() => e.pref({ patternColor: undefined })}
-            >
-              Auto
-            </button>
+            <div className={s.swatches}>
+              {Object.entries(presets).map(([name, color]) => (
+                <button
+                  key={name}
+                  title={name}
+                  aria-label={name}
+                  aria-pressed={e.bg === color}
+                  style={{
+                    backgroundColor: color,
+                    color: isDark(color) ? "white" : "#1a1c23",
+                  }}
+                  onClick={() =>
+                    name === "White" || name === "Charcoal"
+                      ? e.pref({ paper: name, pattern: grid.kind })
+                      : setColor(color)
+                  }
+                >
+                  {e.bg === color && <Check />}
+                </button>
+              ))}
+            </div>
             <ColorField
-              label="Pattern color"
-              color={grid.color}
-              on={(patternColor) => e.pref({ patternColor })}
+              label="Custom"
+              hexLabel="Hex color"
+              color={e.bg}
+              on={setColor}
             />
           </div>
-          <div className={s.sliders}>
-            <Slider
-              label="Opacity"
-              value={grid.opacity}
-              unit="%"
-              min={4}
-              max={100}
-              on={(patternOpacity) => e.pref({ patternOpacity })}
-            />
-            <Slider
-              label="Spacing"
-              value={grid.spacing}
-              unit="px"
-              min={12}
-              max={54}
-              on={(patternSpacing) => e.pref({ patternSpacing })}
-            />
-            {grid.kind === "Dots" && (
+        </div>
+        <div className={s.patternRow}>
+          <strong>Pattern</strong>
+          <div className={s.cards}>
+            {patterns.map((kind) => (
+              <button
+                key={kind}
+                aria-pressed={grid.kind === kind}
+                onClick={() => e.pref({ pattern: kind })}
+              >
+                <span aria-hidden="true" data-kind={kind} />
+                {kind}
+              </button>
+            ))}
+          </div>
+        </div>
+        {grid.kind !== "Plain" && (
+          <div className={s.pattern}>
+            <div className={s.line}>
+              <strong>
+                {grid.kind === "Dots" ? "Dot color" : "Line color"}
+              </strong>
+              <button
+                className={s.auto}
+                aria-pressed={!p.patternColor}
+                onClick={() => e.pref({ patternColor: undefined })}
+              >
+                Auto
+              </button>
+              <ColorField
+                label="Pattern color"
+                color={grid.color}
+                on={(patternColor) => e.pref({ patternColor })}
+              />
+            </div>
+            <div className={s.sliders}>
               <Slider
-                label="Size"
-                value={grid.size}
+                label="Opacity"
+                value={grid.opacity}
+                unit="%"
+                min={4}
+                max={100}
+                on={(patternOpacity) => e.pref({ patternOpacity })}
+              />
+              <Slider
+                label="Spacing"
+                value={grid.spacing}
                 unit="px"
-                min={1}
-                max={6}
-                on={(patternSize) => e.pref({ patternSize })}
+                min={12}
+                max={54}
+                on={(patternSpacing) => e.pref({ patternSpacing })}
+              />
+              {grid.kind === "Dots" && (
+                <Slider
+                  label="Size"
+                  value={grid.size}
+                  unit="px"
+                  min={1}
+                  max={6}
+                  on={(patternSize) => e.pref({ patternSize })}
+                />
+              )}
+            </div>
+          </div>
+        )}
+        <div className={s.row}>
+          <strong>Sidebars & tools</strong>
+          <div className={s.line}>
+            <div className={s.mode}>
+              <button
+                aria-pressed={!p.panelTint}
+                onClick={() => e.pref({ panelTint: undefined })}
+              >
+                Match canvas
+              </button>
+              <button
+                aria-pressed={!!p.panelTint}
+                onClick={() => e.pref({ panelTint: p.panelTint ?? e.bg })}
+              >
+                <SlidersHorizontal />
+                Tint
+              </button>
+            </div>
+            {p.panelTint && (
+              <ColorField
+                label="Panel tint"
+                color={p.panelTint}
+                on={(panelTint) => e.pref({ panelTint })}
               />
             )}
           </div>
         </div>
-      )}
-      <div className={s.row}>
-        <strong>Sidebars & tools</strong>
-        <div className={s.line}>
-          <div className={s.mode}>
-            <button
-              aria-pressed={!p.panelTint}
-              onClick={() => e.pref({ panelTint: undefined })}
-            >
-              Match canvas
-            </button>
-            <button
-              aria-pressed={!!p.panelTint}
-              onClick={() => e.pref({ panelTint: p.panelTint ?? e.bg })}
-            >
-              <SlidersHorizontal />
-              Tint
-            </button>
+        <div className={s.row}>
+          <strong>Accent color</strong>
+          <div className={s.swatches}>
+            {Object.entries({
+              Blue: "#2d75e5",
+              Forest: "#39745f",
+              Plum: "#8755b9",
+              Rose: "#bc4166",
+              Clay: "#b95f35",
+            }).map(([name, color]) => (
+              <button
+                key={name}
+                aria-label={name + " accent"}
+                title={name}
+                aria-pressed={(p.accent || "#2d75e5") === color}
+                style={{ backgroundColor: color, color: "white" }}
+                onClick={() => e.pref({ accent: color })}
+              >
+                {(p.accent || "#2d75e5") === color && <Check />}
+              </button>
+            ))}
           </div>
-          {p.panelTint && (
-            <ColorField
-              label="Panel tint"
-              color={p.panelTint}
-              on={(panelTint) => e.pref({ panelTint })}
-            />
-          )}
         </div>
+        <button
+          className={s.reset}
+          onClick={() =>
+            e.pref({
+              writingFont: "Koshi Ink",
+              fontInMenus: false,
+              theme: "System",
+              paper: "Off-white",
+              background: "#fbf6ee",
+              accent: undefined,
+              pattern: undefined,
+              patternColor: undefined,
+              patternOpacity: undefined,
+              patternSpacing: undefined,
+              patternSize: undefined,
+              panelTint: undefined,
+            })
+          }
+        >
+          <RotateCcw />
+          Reset appearance
+        </button>
       </div>
-      <div className={s.row}>
-        <strong>Accent color</strong>
-        <div className={s.swatches}>
-          {Object.entries({
-            Blue: "#2d75e5",
-            Forest: "#39745f",
-            Plum: "#8755b9",
-            Rose: "#bc4166",
-            Clay: "#b95f35",
-          }).map(([name, color]) => (
-            <button
-              key={name}
-              aria-label={name + " accent"}
-              title={name}
-              aria-pressed={(p.accent || "#2d75e5") === color}
-              style={{ backgroundColor: color, color: "white" }}
-              onClick={() => e.pref({ accent: color })}
-            >
-              {(p.accent || "#2d75e5") === color && <Check />}
-            </button>
-          ))}
-        </div>
-      </div>
-      <button
-        className={s.reset}
-        onClick={() =>
-          e.pref({
-            writingFont: "Koshi Ink",
-            fontInMenus: false,
-            theme: "System",
-            paper: "Off-white",
-            background: "#fbf6ee",
-            accent: undefined,
-            pattern: undefined,
-            patternColor: undefined,
-            patternOpacity: undefined,
-            patternSpacing: undefined,
-            patternSize: undefined,
-            panelTint: undefined,
-          })
-        }
-      >
-        <RotateCcw />
-        Reset appearance
-      </button>
     </div>
   );
 }

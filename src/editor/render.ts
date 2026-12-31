@@ -1,51 +1,10 @@
 import { paperFold, drawFold } from "../features/paperFold";
 import { getStroke } from "perfect-freehand";
-import { isInk, isText, px, type Shape, type Rect } from "./model";
+import { isInk, isText, px, type Shape } from "./model";
 import { vertices } from "./geometry";
 import { photo, tape } from "../features/photo";
 type C = CanvasRenderingContext2D;
-export function texture(c: C, r: Rect, kind: string, z: number, style?: {ink:string;spacing:number;size:number}) {
-  if (!["Dots", "Squares", "Notebook"].includes(kind)) return;
-  const step =
-    (style?.spacing ?? (kind === "Notebook" ? 32 : 20)) *
-    Math.max(1, Math.pow(2, Math.ceil(Math.log2(10 / z))));
-  const a = Math.floor(r.x / step) * step,
-    b = Math.floor(r.y / step) * step;
-  c.save();
-  c.strokeStyle = style?.ink ?? (kind === "Notebook" ? "#4996db50" : "#8290a33a");
-  c.fillStyle = style?.ink ?? "#8794a680";
-  c.lineWidth = 1 / z;
-  if (kind==="Dots" && style) {
-    const radius=style.size/(2*z);
-    for(let x=a;x<r.x+r.w;x+=step){
-      c.beginPath();
-      for(let y=b;y<r.y+r.h;y+=step){
-        c.moveTo(x+radius,y);
-        c.arc(x,y,radius,0,Math.PI*2);
-      }
-      c.fill();
-    }
-    c.restore();
-    return;
-  }
-  c.beginPath();
-  for (let x = a; x < r.x + r.w; x += step) {
-    if (kind === "Dots") {
-      for (let y = b; y < r.y + r.h; y += step)
-        c.fillRect(x, y, 1.8 / z, 1.8 / z);
-    } else if (kind === "Squares") {
-      c.moveTo(x, b);
-      c.lineTo(x, r.y + r.h);
-    }
-  }
-  if (kind !== "Dots")
-    for (let y = b; y < r.y + r.h; y += step) {
-      c.moveTo(a, y);
-      c.lineTo(r.x + r.w, y);
-    }
-  c.stroke();
-  c.restore();
-}
+export { texture } from "./paper";
 export const font = (s: Shape, n: number) =>
   (s.italic ? "italic " : "") + (s.bold ? "bold " : "") + n + "px " + s.font;
 export function layout(c: C, s: Shape) {

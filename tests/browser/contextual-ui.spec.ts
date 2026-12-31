@@ -48,7 +48,12 @@ test("idle canvas is quiet and drawing exposes only applicable styles", async ({
   ).toBeVisible();
   await button(p, "text").click();
   await expect(styles.getByRole("heading", { name: "Text" })).toBeVisible();
-  await expect(styles.getByRole("combobox", { name: "Font" })).toBeVisible();
+  const font = styles.getByRole("button", { name: "Font", exact: true });
+  await font.click();
+  await p.keyboard.press("ArrowDown");
+  await expect(p.getByRole("option", { name: "Arial" })).toBeFocused();
+  await p.keyboard.press("Enter");
+  await expect(font).toHaveText("Arial");
   await expect(styles.getByRole("group", { name: "Stroke" })).toHaveCount(0);
   await button(p, "eraser").click();
   await expect(styles.getByRole("button", { name: "Partial" })).toBeVisible();

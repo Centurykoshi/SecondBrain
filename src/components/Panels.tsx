@@ -1,5 +1,5 @@
 import { restoreVoiceDraft } from "../features/liveDraft";
-import { fonts } from "../editor/model";
+import { FontPicker } from "./FontPicker";
 import {Appearance, ColorField} from "./Appearance";
 import {isDark} from "../editor/appearance";
 import { useState, useEffect, useLayoutEffect, useRef, type CSSProperties } from "react";
@@ -317,9 +317,7 @@ function Styles({ e }: Props) {
           <div className={s.divider} />
           {text ? (
             <>
-              <Choice
-                label="Font"
-                options={fonts}
+              <FontPicker compact
                 value={st.font}
                 on={(font) => update({ font })}
               />
@@ -677,7 +675,7 @@ function SettingsPanel({ e }: Props) {
             </button>
           ))}
         </nav>
-        <section key={tab}>
+        <section key={tab} data-appearance={tab==="Appearance"}>
           <h2>{tab}</h2>
           {tab === "Appearance" && <Appearance e={e}/>}
           {tab === "Canvas" && (
