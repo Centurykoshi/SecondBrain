@@ -136,11 +136,46 @@ test("disconnect after audio keeps confirmed text and never falls back to batch"
   await expect.poll(() => h.peers[0]?.audio ?? 0).toBeGreaterThan(0);
   const peer = h.peers[0]; final(peer, "Already saved.");
   await expect.poll(() => shapes(p)).toEqual([expect.objectContaining({ text: "Already saved." })]);
+  await tone(p, false);
+  await expect.poll(() => peer.ends).toBeGreaterThan(0);
   interim(peer, "unsaved noise");
   peer.ws.close({ code: 1011, reason: "Synthetic connection loss" });
-  await expect(p.getByRole("button", { name: "Enable voice typing" })).toBeVisible();
+  await expect.poll(() => h.peers.length).toBe(2);
+  await expect(p.getByRole("button", { name: /Listening ·/ })).toBeVisible();
+  await p.waitForTimeout(300);
+  expect(h.peers[1].audio).toBe(0);
   expect((await shapes(p)).map(x => x.text)).toEqual(["Already saved."]);
+  await tone(p, true);
+  await expect.poll(() => h.peers[1].audio).toBeGreaterThan(0);
+  final(h.peers[1], "New words.");
+  await expect.poll(async () => (await shapes(p)).map(x => x.text)).toEqual(["Already saved. New words."]);
+  h.peers[1].ws.close({ code: 1011 });
+  await expect(p.getByRole("button", { name: "Resume voice typing" })).toBeVisible();
+  expect(await p.evaluate(() => localStorage.getItem("second-brain:voice-v1"))).toBe("on");
+  expect(h.count()).toEqual({ tokens: 2, batch: 0 });
+  await p.getByRole("button", { name: "Resume voice typing" }).click();
+  await expect.poll(() => h.peers.length).toBe(3);
+});
+test("manual mute cancels pending recovery", async ({ page: p }) => {
+  const h = await setup(p); await begin(p); await tone(p, true);
+  await expect.poll(() => h.peers[0]?.audio ?? 0).toBeGreaterThan(0);
+  h.peers[0].ws.close({ code: 1011 });
+  await p.getByRole("button", { name: /Reconnecting ·/ }).click();
+  await p.waitForTimeout(1100);
+  expect(await p.evaluate(() => localStorage.getItem("second-brain:voice-v1"))).toBe("off");
   expect(h.count()).toEqual({ tokens: 1, batch: 0 });
+});
+test("denied reconnect pauses without batch and next selection listens", async ({ page: p }) => {
+  const h = await setup(p); await begin(p); await tone(p, true);
+  await expect.poll(() => h.peers[0]?.audio ?? 0).toBeGreaterThan(0);
+  await p.route("**/api/dictate/live-token", route => route.fulfill({ status: 429 }), { times: 1 });
+  h.peers[0].ws.close({ code: 1011 });
+  await expect(p.getByRole("button", { name: "Resume voice typing" })).toBeVisible();
+  expect(h.count()).toEqual({ tokens: 1, batch: 0 });
+  await p.keyboard.press("Escape");
+  await area(p, 500, 330);
+  await expect.poll(() => h.peers.length).toBe(2);
+  await expect(p.getByRole("button", { name: /Listening ·/ })).toBeVisible();
 });
 test("native manual insertion during provisional words does not save speculation", async ({ page: p }) => {
   const h = await setup(p); await begin(p); await tone(p, true);

@@ -8,12 +8,13 @@ import s from "./Board.module.css";
 
 const key = "second-brain:voice-v1";
 type Mode = "ask" | "on" | "off";
-type Phase = "idle" | "starting" | "listening" | "writing";
+type Phase = "idle" | "starting" | "listening" | "writing" | "paused" | "reconnecting";
 
 export function Voice({ e, liveEnabled = false }: { e: Editor; liveEnabled?: boolean }) {
   const [mode, setMode] = useState<Mode>("ask");
   const [visible, setVisible] = useState(true);
   const [phase, setPhase] = useState<Phase>("idle");
+  const [attempt, retry] = useState(0);
   const [prompt, setPrompt] = useState(false);
 
   const generation = useRef(0);
@@ -68,6 +69,7 @@ export function Voice({ e, liveEnabled = false }: { e: Editor; liveEnabled?: boo
     const write = destination(e, target);
     const liveWrite = liveDestination(e, target);
     const session = new AbortController();
+    let reconnectTimer: number | undefined;
     let live: LiveTranscription | undefined, liveReady = false;
     const epoch = generation.current;
     let closed = false,
@@ -84,8 +86,7 @@ export function Voice({ e, liveEnabled = false }: { e: Editor; liveEnabled?: boo
       if (!valid()) return;
       e.message(error);
       if (!closed) {
-        choose("off");
-        setPhase("idle");
+        setPhase("paused");
         dispose(true);
       }
     };
@@ -128,6 +129,7 @@ export function Voice({ e, liveEnabled = false }: { e: Editor; liveEnabled?: boo
       }
       closed = true;
       discard = cancel;
+      window.clearTimeout(reconnectTimer);
       window.clearTimeout(timer);
       if (live) {
         if (cancel || !liveReady) {
@@ -153,6 +155,78 @@ export function Voice({ e, liveEnabled = false }: { e: Editor; liveEnabled?: boo
       }
     }
     window.addEventListener("keydown", cancel, true);
+    async function connectLive(recovery: boolean) {
+      // Close any previously draining session before connecting another.
+      liveConnection.current?.stop();
+      const candidate = new LiveTranscription({
+        interim(text) {
+          if (liveValid() && !liveWrite.interim(text)) {
+            fail("Text changed while dictating. Select it again to resume.");
+          }
+        },
+        final(text) {
+          if (liveValid() && !liveWrite.final(text)) {
+            fail("Text changed while dictating. Select it again to resume.");
+          }
+        },
+        failed() {
+          if (closed || live !== candidate) return;
+          // A socket may disconnect after setup while the microphone
+          // is still silent. Only allow the original path before PCM.
+          if (recovery) {
+            fail("Connection lost again. Tap the mic to resume.");
+            return;
+          }
+          if (candidate.sentAudio) {
+            liveReady = false;
+            liveWrite.restart();
+            setPhase("reconnecting");
+            e.message("Connection interrupted. Wait for listening to resume.");
+            // One fresh connection, still subject to the original capture deadline.
+            reconnectTimer = window.setTimeout(() => {
+              if (!closed && liveValid() && !document.hidden) void connectLive(true);
+            }, 750);
+            return;
+          }
+          live = undefined;
+          liveReady = false;
+          if (liveConnection.current === candidate) liveConnection.current = undefined;
+          liveWrite.clear();
+          e.message("Live voice typing is unavailable. Using the original voice transcription.");
+        },
+        expiring() {
+          if (closed) return;
+          dispose();
+          setPhase("paused");
+          e.message("Voice session ended. Tap the mic to resume.");
+        },
+      });
+      live = candidate;
+      liveConnection.current = candidate;
+      try {
+        await candidate.connect(session.signal);
+        if (closed || live !== candidate || !liveValid() || document.hidden) {
+          candidate.stop();
+          return;
+        }
+        liveReady = true;
+        if (recovery) {
+          setPhase("listening");
+          e.message("Reconnected. Repeat any missed words.");
+        }
+      } catch {
+        candidate.stop();
+        if (closed || session.signal.aborted) return;
+        if (recovery) {
+          fail("Could not reconnect. Tap the mic to resume.");
+          return;
+        }
+        // No PCM has been streamed yet, so the old phrase route is safe.
+        live = undefined;
+        if (liveConnection.current === candidate) liveConnection.current = undefined;
+        e.message("Live voice typing is unavailable. Using the original voice transcription.");
+      }
+    }
     async function start() {
       if (closed || document.hidden) return;
       if (e.gesture) {
@@ -188,62 +262,15 @@ export function Voice({ e, liveEnabled = false }: { e: Editor; liveEnabled?: boo
         // Guests and accounts outside the rollout use the existing batch
         // microphone flow without a token request or an unavailable warning.
         if (liveEnabled) {
-          // Close any previously draining session before connecting another.
-          liveConnection.current?.stop();
-          const candidate = new LiveTranscription({
-            interim(text) {
-              if (liveValid() && !liveWrite.interim(text)) {
-                fail("Text changed while dictating. Select it again to resume.");
-              }
-            },
-            final(text) {
-              if (liveValid() && !liveWrite.final(text)) {
-                fail("Text changed while dictating. Select it again to resume.");
-              }
-            },
-            failed() {
-              if (closed || live !== candidate) return;
-              // A socket may disconnect after setup while the microphone
-              // is still silent. Only allow the original path before PCM.
-              if (candidate.sentAudio) {
-                fail("Live voice typing lost its connection. Select again to resume.");
-                return;
-              }
-              live = undefined;
-              liveReady = false;
-              if (liveConnection.current === candidate) liveConnection.current = undefined;
-              liveWrite.clear();
-              e.message("Live voice typing is unavailable. Using the original voice transcription.");
-            },
-            expiring() {
-              if (closed) return;
-              dispose();
-              setPhase("idle");
-              e.message("Voice paused after two minutes. Deselect and select again to resume.");
-            },
-          });
-          live = candidate;
-          liveConnection.current = candidate;
-          try {
-            await candidate.connect(session.signal);
-            liveReady = true;
-          } catch {
-            candidate.stop();
-            if (closed || session.signal.aborted) return;
-            // No PCM has been streamed yet, so the old phrase route is safe.
-            live = undefined;
-            if (liveConnection.current === candidate) liveConnection.current = undefined;
-            e.message("Live voice typing is unavailable. Using the original voice transcription.");
-          }
-          if (closed) { candidate.stop(); return; }
+          await connectLive(false);
         }
         if (closed) return;
         const source = context.createMediaStreamSource(stream);
         node = new AudioWorkletNode(context, "voice-input");
         node.port.onmessage = (ev) => {
           if (!closed && !document.hidden) {
-            if (liveReady && live) live.push(ev.data);
-            else detector.push(ev.data);
+            if (!live) detector.push(ev.data);
+            else if (liveReady) live.push(ev.data); // Drop frames during reconnect.
           }
         };
         source.connect(node);
@@ -254,9 +281,9 @@ export function Voice({ e, liveEnabled = false }: { e: Editor; liveEnabled?: boo
         setPhase("listening");
         timer = window.setTimeout(() => {
           dispose();
-          setPhase("idle");
+          setPhase("paused");
           e.message(
-            "Voice paused after two minutes. Deselect and select again to resume.",
+            "Voice paused after two minutes. Tap the mic to resume.",
           );
         }, 120000);
       } catch (err) {
@@ -276,17 +303,19 @@ export function Voice({ e, liveEnabled = false }: { e: Editor; liveEnabled?: boo
     };
     // Track the destination by ID, not by object identity on every edit.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [e, id, mode, scope, liveEnabled]);
+  }, [e, id, mode, scope, liveEnabled, attempt]);
   const active = phase === "listening" || phase === "writing";
+  const busy = phase === "writing" || phase === "starting" || phase === "reconnecting";
   const Icon =
     mode === "off"
       ? MicOff
-      : phase === "writing" || phase === "starting"
+      : busy
         ? LoaderCircle
         : active
           ? AudioLines
           : Mic;
-  const label =
+  const label = phase === "paused" ? "Resume voice typing" :
+    phase === "reconnecting" ? "Reconnecting · Turn off voice typing" :
     mode === "off"
       ? "Enable voice typing"
       : phase === "writing"
@@ -331,12 +360,13 @@ export function Voice({ e, liveEnabled = false }: { e: Editor; liveEnabled?: boo
               e.message(
                 "Select a photo, note or text, or drag an empty area to dictate.",
               );
-          } else choose("off");
+          } else if (phase === "paused") retry(n => n + 1);
+          else choose("off");
         }}
       >
         <Icon
           className={
-            phase === "writing" || phase === "starting" ? s.syncBusy : undefined
+            busy ? s.syncBusy : undefined
           }
         />
       </button>

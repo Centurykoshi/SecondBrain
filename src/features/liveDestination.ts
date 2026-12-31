@@ -27,7 +27,7 @@ function joinInterim(confirmed: string, interim: string) {
 // canvas paint only. It never enters the storage, export, undo or sync model.
 export function liveDestination(e: Editor, target: Shape) {
   const board = e.board.id, page = e.pid, owner = Symbol();
-  const span = new DictatedSpan();
+  let span = new DictatedSpan();
   const draft = e.state.edit?.id === target.id && !e.byId.has(target.id);
   let caption: string | undefined, tentativeCaption: Shape | undefined;
   let created = false, final = "", native: HTMLTextAreaElement | undefined;
@@ -121,5 +121,11 @@ export function liveDestination(e: Editor, target: Shape) {
     }
     return true;
   }
-  return { interim: (words: string) => write(words, false), final: (words: string) => write(words, true), clear, valid };
+  // SMART replacements are cumulative only within one connection.
+  function restart() {
+    clear();
+    span = new DictatedSpan();
+    final = "";
+  }
+  return { restart, interim: (words: string) => write(words, false), final: (words: string) => write(words, true), clear, valid };
 }
