@@ -86,30 +86,49 @@ async function publicData(url:string){
   return JSON.parse(new TextDecoder().decode(await limited(r,1_500_000)));
 }
 export async function projects(name:string,page:number){
-  const body=await publicData("https://www.artstation.com/users/"+name+"/projects.json?page="+page+"&per_page=24");
-  if(!Array.isArray(body.data)) throw Error();
+  const data = await publicData("https://"+name+".artstation.com/projects.json?page="+page);
+  if(!Array.isArray(data.data)) throw Error("Unavailable portfolio");
   const images:Artwork[]=[];
-  for(const row of body.data){
-    const cover=row.cover?.large_image_url || row.cover_url || row.cover?.small_image_url || row.cover?.thumb_url;
-    if(!validImage(cover)||typeof row.hash_id!=="string"||!/^[-\w]+$/.test(row.hash_id)||row.hide_as_adult||row.is_adult)continue;
-    const image=cover.replace(/\/(?:small|\w+_square|medium)\//,"/large/");
-    images.push({image,title:String(row.title||name).trim().slice(0,110)||name,link:"https://www.artstation.com/artwork/"+row.hash_id,date:Date.parse(row.published_at||row.created_at)||0,
-      thumb:validImage(row.cover?.small_image_url)?row.cover.small_image_url:cover===image?undefined:cover});
+  const seen = new Set<string>();
+  for(const row of data.data){
+    const hash = row.hash_id || row.permalink || row.slug;
+    if(typeof hash!=="string" || !/^[-\w]+$/.test(hash) || row.hide_as_adult || row.is_adult) continue;
+    for(const asset of row.assets || []){
+      const image=asset.image_url;
+      if(!asset.is_image || !validImage(image) || seen.has(artworkId(image))) continue;
+      seen.add(artworkId(image));
+      images.push({
+        image,
+        title:String(row.title||name).trim().slice(0,110)||name,
+        link:row.hash_id ? "https://www.artstation.com/artwork/"+hash : "https://"+name+".artstation.com/projects/"+hash,
+        date:Date.parse(row.published_at||row.created_at)||0,
+        thumb:validImage(asset.small_image_url)?asset.small_image_url:undefined
+      });
+    }
   }
-  return {images,more:body.data.length>0 && (body.total_count==null||page*(body.per_page||body.data.length)<body.total_count)};
+  return {images,more:data.data.length>0 && (page>1 || data.data.length<data.total_count)};
 }
-function upload(url:unknown):url is string{
-  return typeof url==="string" && url.length<1800 && url.startsWith("https://upload.wikimedia.org/wikipedia/commons/") && !url.includes("..");
-}
-export async function commons(name:string,page:number){
-  const params=new URLSearchParams({action:"query",format:"json",formatversion:"2",generator:"search",gsrnamespace:"6",gsrsearch:name+" filetype:bitmap",gsrlimit:"24",gsroffset:String((page-1)*24),prop:"imageinfo",iiprop:"url|mime|timestamp",iiurlwidth:"200"});
-  const data=await publicData("https://commons.wikimedia.org/w/api.php?"+params);
-  if(data.error)throw Error();
-  const images:Artwork[]=[];
-  for(const row of data.query?.pages??[]){
-    const info=row.imageinfo?.[0];
-    if(!upload(info?.url)||!upload(info.thumburl)||!/^image\/(jpeg|png|webp)$/.test(info.mime)||!Number.isSafeInteger(row.pageid)) continue;
-    images.push({title:String(row.title).replace(/^File:/,"").slice(0,110),image:info.url,thumb:info.thumburl,date:Date.parse(info.timestamp)||0,link:"https://commons.wikimedia.org/?curid="+row.pageid});
+
+export async function museum(name:string,page:number){
+  const params = new URLSearchParams({
+    q:name, page:String(page), limit:"24",
+    fields:"id,title,image_id,artist_title,date_start,is_public_domain",
+    "query[term][is_public_domain]":"true"
+  });
+  const response = await publicData("https://api.artic.edu/api/v1/artworks/search?"+params);
+  if(!Array.isArray(response.data)) throw Error("Collection unavailable");
+  const images:Artwork[] = [];
+  for(const row of response.data){
+    if(!row.is_public_domain || typeof row.image_id!=="string" ||
+       !/^[a-f0-9-]{36}$/i.test(row.image_id) || !Number.isSafeInteger(row.id)) continue;
+    const base = "https://www.artic.edu/iiif/2/"+row.image_id+"/full/";
+    images.push({
+      title:[row.title,row.artist_title].filter(Boolean).join(" · ").slice(0,110),
+      link:"https://www.artic.edu/artworks/"+row.id,
+      thumb:base+"200,/0/default.jpg",
+      image:base+"843,/0/default.jpg",
+      date:Number(row.date_start)||0
+    });
   }
-  return {images,more:!!data.continue};
+  return {images,more:page<response.pagination?.total_pages};
 }

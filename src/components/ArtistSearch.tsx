@@ -4,7 +4,7 @@ import type { Editor } from "../editor/Editor";
 import { artistSearch, artworkId, smallPreview, referenceFile, type Artwork } from "../features/artistSearch";
 import s from "./ArtistSearch.module.css";
 
-type Source = "feed" | "projects" | "commons";
+type Source = "feed" | "projects" | "museum";
 type Result = Artwork & { source: Source; page: number; index: number; query: string };
 const savedKey = "artist-search.favorites.v1";
 function favorites(): string[] {
@@ -58,8 +58,8 @@ export function ArtistSearch({ e }: { e: Editor }) {
     request.current?.abort();
     const job = (request.current = new AbortController());
     const {handle} = artistSearch(value);
-    const query = provider==="commons" ? value.replace(/^@/,"") : handle;
-    const channel = provider==="commons" ? "commons" : cursor ? "projects" : "feed";
+    const query = provider==="museum" ? value.replace(/^@/,"") : handle;
+    const channel = provider==="museum" ? "museum" : cursor ? "projects" : "feed";
     if (!cursor) {
       setInput(value);
       setName(value);
@@ -77,8 +77,9 @@ export function ArtistSearch({ e }: { e: Editor }) {
     }
     setLoading(true);
     setHint("");
-    const page = cursor || 1;
+    let page = cursor || 1;
     try {
+      for(let attempt=0;attempt<4;attempt++,page++){
       const params = new URLSearchParams({artist:query,source:channel,page:String(page)});
       const r = await fetch("/api/artist?" + params,{signal:job.signal});
       if(!r.ok) throw Error();
@@ -87,18 +88,21 @@ export function ArtistSearch({ e }: { e: Editor }) {
       const images:Artwork[] = Array.isArray(data) ? data : data.images;
       const merged = cursor ? [...works] : [];
       const seen = new Set(merged.map(w => artworkId(w.image)));
-      const projects = new Set(merged.map(w => w.link.split("/").filter(Boolean).pop()));
+
       for(const [index,work] of images.entries()){
         const id=artworkId(work.image);
-        if(seen.has(id) || (channel==="projects" && projects.has(work.link.split("/").pop()))) continue;
+        if(seen.has(id)) continue;
         seen.add(id);
         merged.push({...work,index,query,page,source:channel});
       }
+      if(channel==="projects" && merged.length===works.length && data.more && attempt<3 && images.length) continue;
       setWorks(merged);
       setNext(channel==="feed" ? 1 : data.more ? page+1 : 0);
       if(cursor && merged.length===works.length && data.more)
         setHint("These projects are already shown. Try the next page.");
       else if(!merged.length) setHint("No previews found. Try another source.");
+      break;
+      }
     } catch {
       if(!job.signal.aborted) {
         setNext(channel==="feed" ? 1 : page);
@@ -201,7 +205,7 @@ export function ArtistSearch({ e }: { e: Editor }) {
           if(input.trim() || name) void search(input.trim() || name,value);
         }}>
           <option value="feed">ArtStation</option>
-          <option value="commons">Wikimedia Commons</option>
+          <option value="museum">Art Institute of Chicago</option>
         </select>
         {!!works.length && <select aria-label="Sort loaded images" value={oldest?"old":"new"} onChange={ev=>{setOldest(ev.target.value==="old");setLimit(24)}}>
           <option value="new">Newest first</option><option value="old">Oldest first</option>
@@ -227,7 +231,7 @@ export function ArtistSearch({ e }: { e: Editor }) {
       {name && (
         <>
           {!!works.length && <input className={s.filter} placeholder="Filter loaded titles" aria-label="Filter loaded titles" value={filter} onChange={ev=>{setFilter(ev.target.value);setLimit(24)}} />}
-          <p role="status">{loading ? "Loading images…" : hint || (source==="commons"?"Commons matches":"@"+current.handle) + " · " + matches.length + " of " + works.length + " loaded"}</p>
+          <p role="status">{loading ? "Loading images…" : hint || (source==="museum"?"Museum matches":"@"+current.handle) + " · " + matches.length + " of " + works.length + " loaded"}</p>
           <div className={s.links}>
             <a href={current.google} target="_blank" rel="noreferrer">
               Google Images <ArrowUpRight />
@@ -279,7 +283,7 @@ export function ArtistSearch({ e }: { e: Editor }) {
       )}
       {(localMore || next>0) && <button ref={sentinel} className={s.more} disabled={loading||adding>=0}
         onClick={()=>localMore ? setLimit(n=>n+24) : void search(name,source,next)}>
-        {localMore || source==="commons" ? "Load more" : "Look for older projects"}
+        {localMore || source==="museum" ? "Load more" : "Look for older projects"}
       </button>}
       {e.trail.length > 0 && (
         <details>

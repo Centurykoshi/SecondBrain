@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { artistSearch } from "../../src/features/artistSearch";
+import { artistSearch, artworkId, smallPreview } from "../../src/features/artistSearch";
 import { portfolio, limited } from "../../src/server/artistFeed";
 import { GET } from "../../src/app/api/artist/route";
 
@@ -80,4 +80,27 @@ it("reads past both old caps and resolves profile links",()=>{
   const many=Array.from({length:105},(_,i)=>feed.replaceAll("art.jpg",i+".jpg")).join("");
   expect(portfolio(many,"artist")).toHaveLength(105);
   expect(artistSearch("https://www.artstation.com/WLOP/").handle).toBe("wlop");
+});
+
+it("matches the same asset on different ArtStation CDN hosts and sizes",()=>{
+  const small=smallPreview(image).replace("cdna.","cdnb.").split("?")[0];
+  expect(small).toContain("/small/");
+  expect(artworkId(small)).toBe(artworkId(image));
+});
+it("allows import beyond the old two-digit index",async()=>{
+  const xml=Array.from({length:104},(_,i)=>feed.replaceAll("art.jpg",i+".jpg")).join("");
+  const fetcher=vi.fn().mockResolvedValueOnce(new Response(xml))
+    .mockResolvedValueOnce(new Response("ok",{headers:{"content-type":"image/jpeg"}}));
+  vi.stubGlobal("fetch",fetcher);
+  const expected=image.replace("art.jpg","103.jpg");
+  const r=await route("artist=wlop&work=103&expected="+encodeURIComponent(expected));
+  expect(await r.text()).toBe("ok");
+  expect(fetcher.mock.calls[1][0]).toBe(expected);
+});
+
+it("reads individual images from older public projects and excludes unrelated hosts", async()=>{
+  const assets=[image,image.replace("art.jpg","drawing.jpg"),"https://example.com/a.jpg"].map(image_url=>({is_image:true,image_url}));
+  vi.stubGlobal("fetch",vi.fn(async()=>Response.json({data:[{hash_id:"abc",title:"Study",assets}],total_count:3})));
+  const r=await route("artist=guweiz&source=projects&page=2");
+  expect((await r.json()).images).toHaveLength(2);
 });
