@@ -29,6 +29,10 @@ export function artistSearch(input: string) {
   };
 }
 
+// Older ArtStation crops can include a timestamp that the full asset omits.
+export function fullAssetPath(url: string) {
+  return url.replace(/\/\d{14}\/(?=(?:large|medium|small|original|4k)\/)/, "/");
+}
 export function artworkId(image:string) {
   return image.split("?")[0].replace(/^https:\/\/[^/]+\.artstation\.com\//,"artstation/").replace(/\/(?:small|medium|large|original|4k|micro_square|smaller_square|large_square|small_square)\//,"/");
 }

@@ -1,3 +1,4 @@
+import { fullAssetPath } from "../../../features/artistSearch";
 import { limited, portfolio, projects, topics } from "../../../server/artistFeed";
 
 export async function GET(request: Request) {
@@ -26,16 +27,19 @@ export async function GET(request: Request) {
       return Response.json(result??images, {
         headers: { "Cache-Control": "public, max-age=300" },
       });
-    const work = images[Number(index)];
+    const expected = params.get("expected");
+    const atIndex = images[Number(index)];
+    // Results may change position between search and import. Never fetch a client URL.
+    const work = atIndex?.image === expected ? atIndex :
+      source === "topics" ? images.find(item => item.image === expected) : undefined;
     // Only serve a known item from this public feed. Reject stale selections.
     if (
       !/^\d{1,6}$/.test(index) ||
-      !work ||
-      work.image !== params.get("expected")
+      !work
     )
       return new Response(null, { status: 409 });
-    const candidates = [work.image];
-    candidates.push(work.image.replace("/large/","/medium/"));
+    const candidates = [fullAssetPath(work.image), work.image];
+    candidates.push(...candidates.map(url => url.replace("/large/", "/medium/")));
     for(const url of new Set(candidates)){
     try{
     const image = await fetch(url, {
@@ -46,7 +50,7 @@ export async function GET(request: Request) {
     if(!image.ok)continue;
     const type = image.headers.get("content-type")?.split(";")[0] ?? "";
     if (!/^image\/(jpeg|png|webp)$/.test(type))
-      return new Response(null, { status: 415 });
+      continue;
     return new Response(await limited(image, 4_000_000), {
       headers: {
         "Content-Type": type,

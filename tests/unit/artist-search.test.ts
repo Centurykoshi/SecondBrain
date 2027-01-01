@@ -119,3 +119,21 @@ it("searches topics with spaces and keeps only public ArtStation covers",async()
   expect((await route("artist=Monet&source=museum")).status).toBe(400);
   expect(fetcher).toHaveBeenCalledTimes(1);
 });
+
+it("imports a timestamped landscape cover at full size after a search reorder", async () => {
+  const cover = image.replace("/large/", "/20161201111646/smaller_square/");
+  const fetcher = vi.fn().mockResolvedValueOnce(Response.json({data:[
+    {hash_id:"other",smaller_square_cover_url:image.replace("art.jpg","other.jpg")},
+    {hash_id:"abc",smaller_square_cover_url:cover}
+  ]})).mockResolvedValueOnce(new Response("full", { headers: { "content-type":"image/jpeg" }}));
+  vi.stubGlobal("fetch",fetcher);
+  const r = await route("source=topics&artist=landscape&work=0&expected="+encodeURIComponent(cover.replace("/smaller_square/","/large/")));
+  expect(await r.text()).toBe("full");
+  expect(fetcher.mock.calls[1][0]).toBe(image);
+});
+it("rejects a removed topic result instead of importing a different work", async () => {
+  const fetcher=vi.fn(async()=>Response.json({data:[{hash_id:"abc",smaller_square_cover_url:image}]}));
+  vi.stubGlobal("fetch",fetcher);
+  expect((await route("source=topics&artist=landscape&work=0&expected=https://example.org/x.jpg")).status).toBe(409);
+  expect(fetcher).toHaveBeenCalledTimes(1);
+});
