@@ -2,6 +2,23 @@ import { limited, portfolio, projects, commons } from "../../../server/artistFee
 
 export async function GET(request: Request) {
   const params = new URL(request.url).searchParams;
+  if(process.env.VERCEL_ENV==="preview" && params.get("artist")==="gallerycheck"){
+    return Response.json(await Promise.all([
+      "https://www.artstation.com/users/guweiz/projects.json?page=1",
+      "https://guweiz.artstation.com/projects.json?page=1",
+      "https://www.artstation.com/users/guweiz/projects.json?page=1&per_page=24",
+      "https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrnamespace=6&gsrsearch=Monet&gsrlimit=24&prop=imageinfo&iiprop=url&iiurlwidth=200",
+      "https://api.artic.edu/api/v1/artworks/search?q=monet&limit=24&fields=id,title,image_id,artist_title",
+      "https://cdnb.artstation.com/p/assets/images/images/055/235/217/small/z-w-gu-coverpromo2.jpg?1666451733",
+      "https://www.artstation.com/guweiz.rss?page=2"
+    ].map(async url=>{
+      try{
+        const response=await fetch(url,{redirect:"manual",signal:AbortSignal.timeout(8500),headers:{"User-Agent":"SecondBrainGallery/1.0 (https://secondbraindump.vercel.app/)"}});
+        const body=await response.text();
+        return [response.status,body.length,body.slice(0,900)]
+      }catch(e){return String(e)}
+    })));
+  }
   const name = params.get("artist") ?? "";
   const source=params.get("source")||"feed";
   const page=Number(params.get("page")??1);
