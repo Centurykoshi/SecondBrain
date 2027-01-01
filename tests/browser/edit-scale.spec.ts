@@ -44,3 +44,49 @@ for (const zoom of [0.38, 1, 1.6]) {
     await expect(input).toHaveValue(text.slice(0,a.start)+"x"+text.slice(a.start));
   });
 }
+
+test("zoom changes the view without changing new text, areas or sticky note sizes", async ({page}) => {
+  await page.addInitScript(() => localStorage.setItem("second-brain:voice-v1", "off"));
+  await page.goto("/?profile");
+  await page.waitForFunction(() => window.paperboard?.ready);
+  const results = await page.evaluate(() => {
+    const e = window.paperboard;
+    e.styleChange({fontSize: 31});
+    const p = {x: 310, y: 250};
+    return [0.38, 0.5, 1, 1.6, 2].map(zoom => {
+      e.camera({...e.cam, zoom});
+      const t = e.newText(p, false);
+      const note = e.newText(p, true);
+      const area = e.newText(p, false, {...p, w: 320, h: 90});
+      return [t.fontSize, t.w, note.fontSize, note.w, area.fontSize, area.w];
+    });
+  });
+  for (const row of results) expect(row).toEqual([31, 275, 31, 200, 31, 320]);
+});
+
+test("a fitted note keeps its visible size when saved and reopened", async ({page}) => {
+  await page.addInitScript(() => localStorage.setItem("second-brain:voice-v1", "off"));
+  await page.goto("/?profile");
+  await page.waitForFunction(() => window.paperboard?.ready);
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    const e = window.paperboard;
+    e.edit(e.newText({x: 500, y: 300}, true));
+  });
+  const input = page.getByLabel("Edit text", {exact:true});
+  const size = () => input.evaluate(el => {
+    const style = getComputedStyle(el);
+    return parseFloat(style.fontSize) * new DOMMatrix(style.transform).a;
+  });
+  const original = await size();
+  await input.fill("One\nTwo\nThree\nFour\nFive\nSix\nSeven\nEight\nNine\nTen");
+  await expect.poll(size).toBeLessThan(original);
+  const fitted = await size();
+  await page.keyboard.press("Control+Enter");
+  expect(await page.evaluate(() => window.paperboard.shapes[0].fontSize)).toBe(original);
+  await page.evaluate(() => window.paperboard.editSelectedText());
+  await expect(input).toBeFocused();
+  expect(await size()).toBeCloseTo(fitted, 3);
+  await input.fill("Short");
+  await expect.poll(size).toBeCloseTo(original, 3);
+});

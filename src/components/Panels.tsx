@@ -573,9 +573,13 @@ export function TextEdit({ e, shape }: { e: Editor; shape: Shape }) {
     window.addEventListener("focus", focus);
     return () => window.removeEventListener("focus", focus);
   }, [append, e, shape]);
+  // Fit the current note draft with the same layout used on the canvas.
+  // Keep the original shape stable so a size change never resets the caret.
+  const [noteDraft, setNoteDraft] = useState(shape.text ?? "");
   const z = e.cam.zoom,
     p = screen(e.cam, shape),
-    { pad, n, h } = layout(e.canvas.getContext("2d")!, shape);
+    { pad, n, h } = layout(e.canvas.getContext("2d")!,
+      shape.kind === "note" ? { ...shape, text: noteDraft } : shape);
   // Layout before applying camera zoom. Keep native controls above small
   // font limits and scale the whole editor around the shape's center.
   const units = Math.max(1, 16 / n), scale = z / units;
@@ -621,7 +625,9 @@ export function TextEdit({ e, shape }: { e: Editor; shape: Shape }) {
         if (area) delete ev.currentTarget.dataset.areaComposing;
       }}
       onInput={(ev) => {
-        if (shape.kind === "text") {
+        if (shape.kind === "note") {
+          setNoteDraft(ev.currentTarget.value);
+        } else if (shape.kind === "text") {
           const a = ev.currentTarget;
           if (area) setPending(!a.value.trim());
           a.style.height = "auto";

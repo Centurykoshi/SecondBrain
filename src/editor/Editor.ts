@@ -819,19 +819,20 @@ export class Editor extends View {
     }
   }
   newText(p: Pt, note: boolean, area?: Rect) {
-    const z = this.cam.zoom;
+    // Text and its wrapping box use board units. The camera scales both
+    // during painting and editing, regardless of the zoom at creation.
+    const style = this.prefs.style;
     const created = shape(
       note ? "note" : "text",
       area || {
-        x: p.x - (note ? 100 / z : 0),
-        y: p.y - (note ? 100 / z : 0),
-        w: (note ? 200 : 275) / z,
-        h: (note ? 200 : 40) / z,
+        x: p.x - (note ? 100 : 0),
+        y: p.y - (note ? 100 : 0),
+        w: note ? 200 : 275,
+        h: note ? 200 : Math.max(40, style.fontSize * 1.25 + 3),
       },
       {
-        ...this.prefs.style,
-        fontSize: Math.min(500, Math.max(6, this.prefs.style.fontSize / z)),
-        align: note ? "center" : this.prefs.style.align,
+        ...style,
+        align: note ? "center" : style.align,
       },
     );
     if (note && this.prefs.noteTape) created.noteTape = this.prefs.noteTape;

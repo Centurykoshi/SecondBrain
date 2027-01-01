@@ -800,8 +800,8 @@ export class View extends Document {
       row.rotation = (this.prefs.angle * Math.PI) / 180;
     } else {
       // A normal editable sticky note, not a new special canvas renderer.
-      const w = Math.min(270, Math.max(140, this.w * 0.52)) / z;
-      const h = Math.min(225, Math.max(140, this.h * 0.42)) / z;
+      const w = Math.min(270, Math.max(140, this.w * 0.52));
+      const h = Math.min(225, Math.max(140, this.h * 0.42));
       row = shape(
         "note",
         { x: p.x - w / 2, y: p.y - h / 2, w, h },
@@ -810,7 +810,7 @@ export class View extends Document {
           color: "#27251f",
           paper: "#fff4c5",
           opacity: 1,
-          fontSize: Math.min(500, Math.max(6, 19 / z)),
+          fontSize: 19,
           align: "left",
           fit: true,
         },
