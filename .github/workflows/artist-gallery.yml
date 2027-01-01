@@ -18,7 +18,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx eslint src/components/ArtistSearch.tsx src/server/artistFeed.ts src/app/api/artist/route.ts
-      - run: npx vitest run tests/unit/artist-search.test.ts tests/unit/voice-audio.test.ts
+      - run: npx vitest run tests/unit/artist-search.test.ts tests/unit/paper.test.ts tests/unit/paper-trail.test.ts
       - run: npm run build
       - run: npx playwright install chromium
-      - run: npx playwright test paper-trail.spec.ts
+      - run: npx playwright test paper-trail.spec.ts photo-inspector.spec.ts

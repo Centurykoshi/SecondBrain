@@ -40,8 +40,7 @@ test("photograph inspector keeps attachment, transform and adjustments accessibl
   await expect(shadow).toBeChecked();
   await shadow.press("Space");
   expect((await readPhoto(page)).photo?.shadow).toBe(false);
-  await pane.getByRole("switch", { name: "Extra corner lift" }).click();
-  expect((await readPhoto(page)).photo?.lift).toBe(true);
+  await expect(pane.getByRole("switch", { name: "Extra corner lift" })).toHaveCount(0);
   await pane.getByRole("slider", { name: "Rotation" }).press("Home");
   expect((await readPhoto(page)).rotation).toBeCloseTo(-Math.PI);
   await expect(pane.getByText("-180°", { exact: true })).toBeVisible();

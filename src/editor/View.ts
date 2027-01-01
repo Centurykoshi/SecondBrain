@@ -255,7 +255,9 @@ export class View extends Document {
       image: (s: Shape) =>
         this.cache.image(
           s.asset!,
-          (Math.max(s.w, s.h) * z * d) /
+          // Give normal-sized references headroom to graduate from the
+          // compressed preview. Keep the dense-board budget unchanged.
+          (Math.max(s.w, s.h) * z * d * (s.reference && this.stats.visible <= 48 && Math.max(s.w,s.h)*z*d <= 256 ? 2 : 1)) /
             Math.max(
               0.001,
               Math.min(s.photo?.crop.w ?? 1, s.photo?.crop.h ?? 1),
