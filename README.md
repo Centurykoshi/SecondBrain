@@ -8,11 +8,13 @@ Click the sidebar icon or the three dots beside the page title. Search recent bo
 
 The default photo clip is **Wood binder**, with a wood-grain jaw and polished wire handles centered on the top edge. Change **Clip**, **Place** or **Clip size** on a selected image. **Horizontal wood** keeps the long wooden bar available. Existing images retain their own clip. Boards using the old standard centered bar switch to the new preset for future imports only. S, M, L and XL remain available in drawing mode.
 
-## Paper Trail
+## Artist search
 
-Open **Sidebar → Paper Trail** to keep thoughts, web links and local image references beside the current board. Use **Capture reference** to add a title, optional personal context and an optional HTTP/HTTPS source (required for link captures). Choose **+** or drag a reference onto the canvas when ready. It becomes a normal existing sticky note/image shape with reference details. Select it and reopen Paper Trail to recover the original source. Removing a captured item does not remove its already placed canvas objects; undo/redo and deletion use the normal editor history.
+Open **Sidebar → Artist search**. Enter an ArtStation handle for recent public projects, or try GUWEIZ, SamDoesArts or WLOP. A name search also gives you direct links to Google Images and ArtStation. Google Images opens in a separate tab. The standalone HTML uses links only.
 
-Trail contents are board-local, included in editable backups and in the existing optional account sync. Images reuse the existing local image processing; identical captures in one board reuse media where stored bytes match, and placing an image does not encode or upload an additional copy. Web addresses are stored as text and open only on an explicit source-link click; no automatic web requests or previews are made. Existing boards/backups without a trail remain valid. A board newly saved with Paper Trail metadata requires a current build; an older standalone version with strict validation cannot interpret the new optional fields.
+Select a thumbnail to visit its source. Use **+** to import an available image up to 4 MB using normal board storage, sync and undo. Select the image and reopen Artist search to see its source. Only use images you have permission to use.
+
+The web app requests public ArtStation feeds on search. Thumbnails load from ArtStation. A feed may be empty, blocked or incomplete. No external search key is required. Older captures remain in board backups and appear under Previously saved references on boards that have them.
 
 ## Customize shortcuts
 
@@ -93,7 +95,7 @@ Apply db/schema.sql once to an empty PostgreSQL database. Set server-only DATABA
 
 For private Cloudflare R2 media, set R2_ACCOUNT_ID, R2_BUCKET, R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY together and redeploy. Use bucket-scoped object read/write credentials. Existing Neon media stays readable. Without R2, uploaded media is limited to 100 MiB per account in Neon. Compressed board metadata has a 4 MB sync limit. Sync is revision-based, not live collaboration. Open the account panel to refresh.
 
-**Quick Paper Trail capture.** Focus the tray and paste with Ctrl/Cmd+V, use its explicit Paste button, or drop images, text and links directly into the tray. Labels are inferred from the content; use Add details or a card's edit button only when helpful. Clipboard image bytes and supported local files become ordinary image references; a browser-dropped URL without image bytes becomes a link (no background fetch). Optional metadata edits are undoable and preserve artwork already placed on the canvas. Normal canvas and text-input paste remain unchanged. At most eight supported images or links per drop, 80 MB per local image, 160 MB total per drop and 4,000 characters per text capture.
+
 
 **Linked papers (Paper Portals).** In Actions → Link a paper, select another saved paper or page and optionally give the link a label. The canvas card displays a bounded schematic snapshot (no copied artwork or media). Double-click the card, use the Open linked paper action, or press Enter on a selected card by default. A custom or cleared Open linked paper shortcut takes precedence; the return action in the top bar restores the previous view. A deleted, inaccessible, or unavailable destination is reported without opening it. Editable backup and conflict copies re-key links within the same board, while links to other boards still require those boards to exist in the current repository. No additional network service or storage migration is needed. Older deployed builds with strict document validation must be updated before opening documents containing linked-paper fields.
 

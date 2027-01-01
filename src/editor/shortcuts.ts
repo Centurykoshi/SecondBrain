@@ -62,7 +62,7 @@ export const groups = {
     ["help", "Keyboard shortcuts", "Shift+/"],
     ["palette", "Command palette", "Mod+K"],
     ["searchAll", "Find anything", "Mod+F"],
-    ["paperTrail", "Paper Trail"],
+    ["paperTrail", "Artist search"],
     ["paperPortal", "Link a paper"],
     ["followPortal", "Open linked paper"],
     ["returnPortal", "Back to previous paper view"],

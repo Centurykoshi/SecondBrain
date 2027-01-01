@@ -20,7 +20,7 @@ import {
   Settings,
   FolderOpen,
   ImagePlus,
-  Inbox,
+  Images,
   Archive,
   ChevronDown,
   X,
@@ -865,11 +865,11 @@ export function WorkspaceSidebar({ e, deviceMode }: Props & {deviceMode?:boolean
           </button>
           <button
             aria-expanded={e.state.popup === "paperTrail"}
-            title={e.hint("paperTrail", "Paper Trail")}
+            title={e.hint("paperTrail", "Artist search")}
             onClick={() => menu("paperTrail")}
           >
-            <Inbox />
-            Paper Trail
+            <Images />
+            Artist search
           </button>
           <button
             aria-expanded={mode === "manage"}

@@ -55,7 +55,7 @@ import { formats } from "../features/export";
 import type { Editor } from "../editor/Editor";
 import s from "./Board.module.css";
 import { ShortcutDialog } from "./ShortcutDialog";
-import { PaperTrail } from "./PaperTrail";
+import { ArtistSearch } from "./ArtistSearch";
 import { defaultNoteTape } from "../editor/model";
 import { PhotoFields, PhotographInspector, PhotoSwitch, TapeControl } from "./PhotoInspector";
 import { PortalPanel } from "./PortalPanel";
@@ -1188,7 +1188,7 @@ export function Panels({ e }: Props) {
   return (
     <>
       {k === "paperTrail" ? (
-        <PaperTrail e={e} key={e.board.id} />
+        <ArtistSearch e={e} key={e.board.id} />
       ) : k === "storyboard" ? null : tool === "story" ? (
         <motion.div
           className={s.popover + " " + s.story}

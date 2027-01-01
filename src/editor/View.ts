@@ -491,7 +491,7 @@ export class View extends Document {
     this.abort?.abort();
     super.cancelBatch();
   }
-  async importFiles(files: File[], point = this.pointer || this.center) {
+  async importFiles(files: File[], point = this.pointer || this.center, credit?: {title:string;source:string}) {
     if (!files.length || !this.ready) return;
     if (this.busy) this.cancelBatch();
     const token = ++this.batch,
@@ -543,6 +543,9 @@ export class View extends Document {
           { ...this.prefs.style, opacity: 1 },
         );
         s.asset = a.id;
+        if (credit) s.reference = referenceSchema.parse({
+          id: uid(), title: credit.title, source: credit.source, note: "", created: Date.now(),
+        });
         s.photo = {
           ...this.prefs.photo,
           clip: this.prefs.auto ? this.prefs.photo.clip : "None",

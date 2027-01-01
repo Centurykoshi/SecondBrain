@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { importOnLogin } from "../../src/storage/devicePapers";
+import type { Local } from "../../src/storage/local";
 import { Cloud } from "../../src/storage/cloud";
 import {
   newBoard,
@@ -17,6 +19,12 @@ const fake = vi.hoisted(() => ({
 }));
 vi.mock("../../src/storage/local", () => ({
   Local: class {
+    revisions = new Map<string, number>();
+    async journal() {
+      const board = fake.board as Board;
+      this.revisions.set(board.id, 1);
+      return [{ board, revision: 1 }];
+    }
     async getBoard() {
       return structuredClone(fake.board);
     }
@@ -37,6 +45,7 @@ vi.mock("../../src/storage/local", () => ({
       get: async (_store: string, key: string) => fake.manifests.get(key),
       transaction: () => ({
         store: {
+          get: async () => undefined,
           put: async (value: unknown, key: string) => {
             fake.manifests.set(key, value);
           },
@@ -203,21 +212,40 @@ describe("Paper Trail mock sync", () => {
       ),
       removeItem,
     });
-    const cloud = new Cloud(
-      { id: "synthetic", email: "test@example.com" },
-      () => {},
-      () => {},
+    const boards: Board[] = [];
+    const photos: { asset: string }[] = [];
+    const media: Asset[] = [];
+    const prefs = { get: async () => undefined, put: async () => {} };
+    const target = {
+      owner: "synthetic",
+      db: Promise.resolve({
+        get: async () => undefined,
+        transaction: () => ({
+          done: Promise.resolve(),
+          objectStore: (name: string) =>
+            name === "prefs"
+              ? prefs
+              : {
+                  add: async (value: unknown) => {
+                    if (name === "boards")
+                      boards.push((value as { board: Board }).board);
+                    if (name === "assets") media.push(value as Asset);
+                    if (name === "shapes")
+                      photos.push(value as { asset: string });
+                  },
+                },
+        }),
+      }),
+    } as unknown as Local;
+    expect(await importOnLogin(target)).toBe(1);
+    expect(boards).toHaveLength(1);
+    expect(boards[0].id).not.toBe(b.id);
+    expect(media).toHaveLength(2);
+    expect(media[0].id).not.toBe(media[1].id);
+    expect(photos[0].asset).toBe(media[0].id);
+    expect(boards[0].paperTrail).toEqual(
+      b.paperTrail!.map((item, i) => ({ ...item, asset: media[i].id })),
     );
-    vi.spyOn(cloud as unknown as Internal, "call").mockResolvedValue(
-      new Response("[]"),
-    );
-    const save = vi.spyOn(cloud, "saveBoard").mockResolvedValue();
-    const copied = await cloud.start();
-    expect(copied?.id).not.toBe(b.id);
-    expect(copied?.paperTrail).toEqual(b.paperTrail);
-    expect(copied?.pages[0].shapes[0].asset).toBe("shared");
-    expect(fake.saves).toEqual(["shared", "waiting"]);
-    expect(save).toHaveBeenCalledWith(copied, undefined);
     expect(removeItem).toHaveBeenCalledTimes(1);
   });
 });

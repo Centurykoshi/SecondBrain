@@ -1,0 +1,77 @@
+import { afterEach, expect, it, vi } from "vitest";
+import { artistSearch } from "../../src/features/artistSearch";
+import { portfolio, limited } from "../../src/server/artistFeed";
+import { GET } from "../../src/app/api/artist/route";
+
+const link = "https://www.artstation.com/artwork/abc";
+const image =
+  "https://cdna.artstation.com/p/assets/images/images/123/large/art.jpg?123";
+const feed =
+  "<rss><channel><item><title><![CDATA[Rain &amp; light]]></title><link>" +
+  link +
+  '</link><description><![CDATA[<img src="' +
+  image +
+  '"><img src="' +
+  image +
+  '"><img src="https://example.com/not-art.jpg">]]></description></item></channel></rss>';
+const route = (q: string) =>
+  GET(new Request("https://example.org/api/artist?" + q));
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+it("handles spoken artist names and keeps queries intact", () => {
+  expect(artistSearch("Sam Yang").handle).toBe("samdoesarts");
+  expect(artistSearch("@WLOP").handle).toBe("wlop");
+  expect(artistSearch("Guwe").handle).toBe("guweiz");
+  expect(new URL(artistSearch("A & B").google).searchParams.get("q")).toBe(
+    "A & B artwork",
+  );
+});
+it("extracts one source per image from public project descriptions", () => {
+  expect(portfolio(feed, "artist")).toEqual([
+    { image, link, title: "Rain & light" },
+  ]);
+  expect(
+    portfolio(feed.replace(link, "https://example.org/redirect"), "artist"),
+  ).toEqual([]);
+  expect(
+    portfolio(
+      feed.replaceAll("cdna.artstation.com", "cdna.artstation.com.example.org"),
+      "artist",
+    ),
+  ).toEqual([]);
+});
+it("rejects invalid handles before provider requests", async () => {
+  const fetcher = vi.fn();
+  vi.stubGlobal("fetch", fetcher);
+  expect((await route("artist=..%2Fother")).status).toBe(400);
+  expect(fetcher).not.toHaveBeenCalled();
+});
+it("refuses an image when the feed has changed", async () => {
+  const fetcher = vi.fn(async () => new Response(feed));
+  vi.stubGlobal("fetch", fetcher);
+  expect((await route("artist=wlop&work=0&expected=wrong")).status).toBe(409);
+  expect(fetcher).toHaveBeenCalledTimes(1);
+});
+it("fetches only a matched image and limits oversized responses", async () => {
+  const fetcher = vi
+    .fn()
+    .mockResolvedValueOnce(new Response(feed))
+    .mockResolvedValueOnce(
+      new Response("sample", { headers: { "content-type": "image/jpeg" } }),
+    );
+  vi.stubGlobal("fetch", fetcher);
+  const result = await route(
+    "artist=wlop&work=0&expected=" + encodeURIComponent(image),
+  );
+  expect(await result.text()).toBe("sample");
+  expect(fetcher.mock.calls[1][0]).toBe(image);
+  await expect(limited(new Response("abc"), 2)).rejects.toThrow();
+});
+it("returns a recoverable error for unavailable portfolios", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => new Response(null, { status: 403 })),
+  );
+  expect((await route("artist=wlop")).status).toBe(502);
+});
