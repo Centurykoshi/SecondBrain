@@ -395,7 +395,7 @@ export class Editor extends View {
       );
       const photo = this.clipboard.length === 1 ? this.clipboard[0] : undefined;
       if (photo?.kind === "image" && photo.asset) {
-        if (navigator.clipboard?.write && typeof ClipboardItem !== "undefined") {
+        if (typeof navigator.clipboard?.write === "function" && typeof ClipboardItem !== "undefined") {
           const file = this.repo.get(photo.asset).then(asset => {
             if (!asset) throw Error("Missing photo");
             return asset.file;

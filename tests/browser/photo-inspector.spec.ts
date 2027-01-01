@@ -245,8 +245,13 @@ test("copy puts real pixels on the clipboard and preserves local photo settings"
   expect(after.photo).toEqual(before.photo);
   await page.reload();
   await page.waitForFunction(()=>window.paperboard?.ready);
+  const count=await page.evaluate(()=>window.paperboard.shapes.length);
   await page.keyboard.press("Control+v");
-  await expect.poll(()=>page.evaluate(()=>window.paperboard.shapes.filter(s=>s.asset).length)).toBeGreaterThanOrEqual(1);
+  await expect.poll(()=>page.evaluate(()=>window.paperboard.shapes.length)).toBe(count+1);
+  await expect.poll(()=>page.evaluate(()=>window.paperboard.cache.bytes)).toBeGreaterThan(0);
+  const pasted=await readPhoto(page);
+  expect(pasted.kind).toBe("image");
+  expect(pasted.asset).not.toBe(before.asset);
 });
 test("inspect full photo, zoom, escape and double click without changing the board",async({page})=>{
   await selectedPhoto(page);
@@ -256,6 +261,11 @@ test("inspect full photo, zoom, escape and double click without changing the boa
   const image=viewer.getByRole("img");
   await expect(viewer.getByText("100%")).toBeVisible();
   expect(await image.evaluate(el=>(el as HTMLImageElement).naturalWidth)).toBeGreaterThan(200);
+  const capture=async(label:string)=>{
+    const jpg=await viewer.screenshot({type:"jpeg",quality:42});
+    for(const part of jpg.toString("base64").match(/.{1,3000}/g)!)console.log("layout-"+label+" "+part);
+  };
+  await capture("desktop");
   await image.click();
   await expect(viewer.getByText("Fit")).toBeVisible();
   await page.keyboard.press("Escape");
@@ -268,6 +278,7 @@ test("inspect full photo, zoom, escape and double click without changing the boa
   await expect(viewer.getByText("100%")).toBeVisible();
   await page.setViewportSize({width:360,height:680});
   expect(await image.evaluate(el=>el.getBoundingClientRect().width)).toBeLessThanOrEqual(360);
+  await capture("mobile");
   await viewer.getByLabel("Close full view").click();
   await expect(viewer).toHaveCount(0);
   expect(await readPhoto(page)).toEqual(before);
