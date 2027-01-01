@@ -59,7 +59,7 @@ export function ArtistSearch({ e }: { e: Editor }) {
     const job = (request.current = new AbortController());
     const {handle} = artistSearch(value);
     const query = provider==="museum" ? value.replace(/^@/,"") : handle;
-    const channel = provider==="museum" ? "museum" : cursor ? "projects" : "feed";
+
     if (!cursor) {
       setInput(value);
       setName(value);
@@ -77,36 +77,45 @@ export function ArtistSearch({ e }: { e: Editor }) {
     }
     setLoading(true);
     setHint("");
-    let page = cursor || 1;
+    const page = cursor || 1;
+    const sources: Source[] = provider === "museum" ? ["museum"] : ["projects", "feed"];
     try {
-      for(let attempt=0;attempt<4;attempt++,page++){
-      const params = new URLSearchParams({artist:query,source:channel,page:String(page)});
-      const r = await fetch("/api/artist?" + params,{signal:job.signal});
-      if(!r.ok) throw Error();
-      const data = await r.json();
-      if(job.signal.aborted) return;
-      const images:Artwork[] = Array.isArray(data) ? data : data.images;
+      const responses = await Promise.allSettled(sources.map(async channel => {
+        const params = new URLSearchParams({artist:query,source:channel,page:String(page)});
+        const r = await fetch("/api/artist?" + params,{signal:job.signal});
+        if (!r.ok) throw Error();
+        const data = await r.json();
+        const images: Artwork[] = Array.isArray(data) ? data : data.images;
+        return {
+          rows: images.map((work,index) => ({...work,index,query,page,source:channel})),
+          more: !!data.more
+        };
+      }));
+      if (job.signal.aborted) return;
       const merged = cursor ? [...works] : [];
       const seen = new Set(merged.map(w => artworkId(w.image)));
-
-      for(const [index,work] of images.entries()){
-        const id=artworkId(work.image);
-        if(seen.has(id)) continue;
-        seen.add(id);
-        merged.push({...work,index,query,page,source:channel});
+      let available = false;
+      for (const result of responses) {
+        if (result.status !== "fulfilled") continue;
+        available = true;
+        if (result.value.more) setNext(page+1);
+        for (const work of result.value.rows) {
+          const id = artworkId(work.image);
+          if (seen.has(id)) continue;
+          seen.add(id);
+          merged.push(work);
+        }
       }
-      if(channel==="projects" && merged.length===works.length && data.more && attempt<3 && images.length) continue;
       setWorks(merged);
-      setNext(channel==="feed" ? 1 : data.more ? page+1 : 0);
-      if(cursor && merged.length===works.length && data.more)
-        setHint("These projects are already shown. Try the next page.");
-      else if(!merged.length) setHint("No previews found. Try another source.");
-      break;
-      }
-    } catch {
-      if(!job.signal.aborted) {
-        setNext(channel==="feed" ? 1 : page);
-        setHint(cursor ? "Older projects unavailable. You can retry below." : "Portfolio previews are unavailable. Try another source.");
+      if (!available) {
+        if (cursor) setNext(page);
+        setHint("Portfolio previews are unavailable. Try another source.");
+      } else if (!merged.length) {
+        setHint("No previews found. Try another source.");
+      } else if (cursor && merged.length === works.length) {
+        setHint("No new images on this page.");
+      } else if (provider !== "museum" && responses[0].status === "rejected") {
+        setHint("Showing " + merged.length + " recent images. Full portfolio unavailable.");
       }
     } finally {
       if(!job.signal.aborted) setLoading(false);
@@ -125,6 +134,7 @@ export function ArtistSearch({ e }: { e: Editor }) {
         page: String(work.page),
         work: String(work.index),
         expected: work.image,
+        size: "200",
       });
       const r = await fetch("/api/artist?" + params, { signal: job.signal });
       if (!r.ok) throw Error();
@@ -283,7 +293,7 @@ export function ArtistSearch({ e }: { e: Editor }) {
       )}
       {(localMore || next>0) && <button ref={sentinel} className={s.more} disabled={loading||adding>=0}
         onClick={()=>localMore ? setLimit(n=>n+24) : void search(name,source,next)}>
-        {localMore || source==="museum" ? "Load more" : "Look for older projects"}
+        Load more
       </button>}
       {e.trail.length > 0 && (
         <details>

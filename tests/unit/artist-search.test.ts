@@ -101,6 +101,6 @@ it("allows import beyond the old two-digit index",async()=>{
 it("reads individual images from older public projects and excludes unrelated hosts", async()=>{
   const assets=[image,image.replace("art.jpg","drawing.jpg"),"https://example.com/a.jpg"].map(image_url=>({is_image:true,image_url}));
   vi.stubGlobal("fetch",vi.fn(async()=>Response.json({data:[{hash_id:"abc",title:"Study",assets}],total_count:3})));
-  const r=await route("artist=guweiz&source=projects&page=2");
+  const r=await route("artist=guweiz&source=projects");
   expect((await r.json()).images).toHaveLength(2);
 });

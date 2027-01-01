@@ -25,7 +25,7 @@ test("artist search, source credit and canvas undo", async ({ page: p }) => {
   const image =
     "https://cdna.artstation.com/p/assets/images/images/123/large/work.jpg";
   const link = "https://www.artstation.com/artwork/abc";
-  await p.route(image, (r) =>
+  await p.route("https://cdna.artstation.com/**", (r) =>
     r.fulfill({ path: "tests/fixtures/flower.jpg", contentType: "image/jpeg" }),
   );
   await p.route("**/api/artist?*", (r) =>
@@ -100,7 +100,7 @@ test("gallery scrolls beyond 48 and retains feed indexes after filtering",async 
   await p.route("**/api/artist?*",r=>{
     const params=new URL(r.request().url()).searchParams;
     if(params.has("work"))return r.fulfill({path:"tests/fixtures/flower.jpg",contentType:"image/jpeg"});
-    return r.fulfill({json:params.get("source")==="projects"?{images:[],more:false}:rows});
+    return r.fulfill({json:params.get("source")==="projects"?{images:rows,more:false}:rows.slice(0,20)});
   });
   await open(p);
   await p.getByRole("button",{name:"WLOP",exact:true}).click();

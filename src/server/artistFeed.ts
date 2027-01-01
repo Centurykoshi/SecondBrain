@@ -85,8 +85,8 @@ async function publicData(url:string){
   const r=await fetch(url,{next:{revalidate:900},redirect:"error",signal:AbortSignal.timeout(6500),headers:{"User-Agent":"SecondBrainGallery/1.0 (https://secondbraindump.vercel.app/)"}});
   return JSON.parse(new TextDecoder().decode(await limited(r,1_500_000)));
 }
-export async function projects(name:string,page:number){
-  const data = await publicData("https://"+name+".artstation.com/projects.json?page="+page);
+export async function projects(name:string){
+  const data = await publicData("https://"+name+".artstation.com/projects.json");
   if(!Array.isArray(data.data)) throw Error("Unavailable portfolio");
   const images:Artwork[]=[];
   const seen = new Set<string>();
@@ -106,7 +106,7 @@ export async function projects(name:string,page:number){
       });
     }
   }
-  return {images,more:data.data.length>0 && (page>1 || data.data.length<data.total_count)};
+  return {images,more:false};
 }
 
 export async function museum(name:string,page:number){

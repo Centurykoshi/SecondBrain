@@ -9,7 +9,7 @@ export async function GET(request: Request) {
     !(source==="museum"?/^[\p{L}\p{N} ._'-]{1,100}$/u.test(name):/^[a-z0-9_-]{1,48}$/.test(name)))
     return new Response(null, { status: 400 });
   try {
-    const result=source==="museum"?await museum(name,page):source==="projects"?await projects(name,page):null;
+    const result=source==="museum"?await museum(name,page):source==="projects"?await projects(name):null;
     const images=result?.images??await (async()=>{
     const rss = await fetch("https://www.artstation.com/" + name + ".rss", {
       next: { revalidate: 900 },
@@ -34,7 +34,8 @@ export async function GET(request: Request) {
       work.image !== params.get("expected")
     )
       return new Response(null, { status: 409 });
-    const candidates = [work.image];
+    const candidates = params.get("size")==="200" && work.thumb
+      ? [work.thumb,work.image] : [work.image];
     if(source!=="museum") candidates.push(work.image.replace("/large/","/medium/"));
     for(const url of new Set(candidates)){
     try{
