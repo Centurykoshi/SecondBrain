@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowUpRight, Star, Plus, Search, X } from "lucide-react";
+import { ArrowUpRight, Star, Plus, Search, X, Images } from "lucide-react";
 import type { Editor } from "../editor/Editor";
 import { artistSearch, artworkId, smallPreview, type Artwork } from "../features/artistSearch";
 import s from "./ArtistSearch.module.css";
 
-type Source = "feed" | "projects" | "museum";
+type Source = "feed" | "projects" | "topics";
 type Result = Artwork & { source: Source; page: number; index: number; query: string };
 const savedKey = "artist-search.favorites.v1";
 function favorites(): string[] {
@@ -20,16 +20,16 @@ export function ArtistSearch({ e }: { e: Editor }) {
   const [name, setName] = useState("");
   const [works, setWorks] = useState<Result[]>([]);
   const [saved, setSaved] = useState(favorites);
-  const [source, setSource] = useState<Source>("feed");
+  const [source, setSource] = useState<Source>("topics");
   const [filter, setFilter] = useState("");
   const [oldest, setOldest] = useState(false);
   const [limit, setLimit] = useState(24);
   const [loading, setLoading] = useState(false);
   const [next, setNext] = useState(0);
   const sentinel = useRef<HTMLButtonElement>(null);
-  const matches = works.filter(w => w.title.toLowerCase().includes(filter.trim().toLowerCase()));
+  const matches = works.filter(w => (w.title + " " + (w.author || "")).toLowerCase().includes(filter.trim().toLowerCase()));
   if (oldest) matches.reverse();
-  matches.sort((a,b) => ((b.date || 0) - (a.date || 0)) * (oldest ? -1 : 1));
+  if (source !== "topics") matches.sort((a,b) => ((b.date || 0) - (a.date || 0)) * (oldest ? -1 : 1));
   const localMore = matches.length > limit;
   const [hint, setHint] = useState("");
   const [adding, setAdding] = useState(-1);
@@ -37,6 +37,25 @@ export function ArtistSearch({ e }: { e: Editor }) {
   const drag = useRef<AbortController | null>(null);
   const field = useRef<HTMLInputElement>(null);
   const current = artistSearch(name);
+  const topic = source === "topics";
+  const favorite = topic ? "topic:" + name : name;
+  const destination = topic
+    ? "https://www.artstation.com/search?sort_by=relevance&query=" + encodeURIComponent(name)
+    : current.portfolio;
+  const panel = useRef<HTMLElement>(null);
+  function switchMode(mode: Source) {
+    if (mode === source || adding >= 0) return;
+    request.current?.abort();
+    setSource(mode);
+    setName("");
+    setWorks([]);
+    setHint("");
+    setNext(0);
+    setLoading(false);
+    panel.current?.scrollTo(0,0);
+    field.current?.focus();
+    field.current?.select();
+  }
   const selected =
     e.selected.length === 1 ? e.selected[0].reference : undefined;
   useEffect(() => {
@@ -61,10 +80,12 @@ export function ArtistSearch({ e }: { e: Editor }) {
     if (!value || adding >= 0) return;
     request.current?.abort();
     const job = (request.current = new AbortController());
+    if (/^@|^https?:\/\/(?:[\w-]+\.)?artstation\.com\//i.test(value)) provider = "feed";
     const {handle} = artistSearch(value);
-    const query = provider==="museum" ? value.replace(/^@/,"") : handle;
+    const query = provider==="topics" ? value.replace(/^@/,"") : handle;
 
     if (!cursor) {
+      panel.current?.scrollTo(0,0);
       setInput(value);
       setName(value);
       setSource(provider);
@@ -76,13 +97,13 @@ export function ArtistSearch({ e }: { e: Editor }) {
     setNext(0);
     setLoading(false);
     if (!query || location.protocol === "file:") {
-      setHint("Try an ArtStation handle or use the links below.");
+      setHint("Try an @handle or open ArtStation below.");
       return;
     }
     setLoading(true);
     setHint("");
     const page = cursor || 1;
-    const sources: Source[] = provider === "museum" ? ["museum"] : ["projects", "feed"];
+    const sources: Source[] = provider === "topics" ? ["topics"] : ["projects", "feed"];
     try {
       const responses = await Promise.allSettled(sources.map(async channel => {
         const params = new URLSearchParams({artist:query,source:channel,page:String(page)});
@@ -113,12 +134,12 @@ export function ArtistSearch({ e }: { e: Editor }) {
       setWorks(merged);
       if (!available) {
         if (cursor) setNext(page);
-        setHint("Portfolio previews are unavailable. Try another source.");
+        setHint(provider === "topics" ? "Search unavailable. Try again or open ArtStation." : "Portfolio previews are unavailable. Check the handle.");
       } else if (!merged.length) {
-        setHint("No previews found. Try another source.");
+        setHint("No matches. Try a broader search.");
       } else if (cursor && merged.length === works.length) {
         setHint("No new images on this page.");
-      } else if (provider !== "museum" && responses[0].status === "rejected") {
+      } else if (provider !== "topics" && responses[0].status === "rejected") {
         setHint("Showing " + merged.length + " recent images. Full portfolio unavailable.");
       }
     } finally {
@@ -168,6 +189,7 @@ export function ArtistSearch({ e }: { e: Editor }) {
   }
   return (
     <aside
+      ref={panel}
       className={s.panel}
       data-popup=""
       aria-label="Artist search"
@@ -176,12 +198,17 @@ export function ArtistSearch({ e }: { e: Editor }) {
         if (ev.key === "Escape" && !ev.nativeEvent.isComposing) e.menu("");
       }}
     >
+      <div className={s.dock}>
       <header>
-        <h2>Artist search</h2>
+        <h2><Images aria-hidden/>ArtStation</h2>
         <button aria-label="Close artist search" onClick={() => e.menu("")}>
           <X />
         </button>
       </header>
+      <div className={s.tabs} role="group" aria-label="Search mode">
+        <button aria-pressed={topic} disabled={adding>=0} onClick={()=>switchMode("topics")}>Artwork</button>
+        <button aria-pressed={!topic} disabled={adding>=0} onClick={()=>switchMode("feed")}>Artists</button>
+      </div>
       <form
         onSubmit={(ev) => {
           ev.preventDefault();
@@ -193,18 +220,18 @@ export function ArtistSearch({ e }: { e: Editor }) {
           value={input}
           maxLength={100}
           onChange={(ev) => setInput(ev.target.value)}
-          placeholder="Artist name or @handle"
-          aria-label="Artist name or handle"
+          placeholder={topic ? "Search games, characters, styles…" : "Artist name or @handle"}
+          aria-label={topic ? "Search artwork" : "Artist name or handle"}
           disabled={adding >= 0}
         />
         {name && name===input && (
-          <button type="button" aria-label="Favorite artist" aria-pressed={saved.includes(name)}
+          <button type="button" aria-label={topic ? "Save topic" : "Favorite artist"} aria-pressed={saved.includes(favorite)}
             onClick={()=>{
-              const values=saved.includes(name)?saved.filter(x=>x!==name):[name,...saved];
+              const values=saved.includes(favorite)?saved.filter(x=>x!==favorite):[favorite,...saved];
               setSaved(values);
               try{localStorage.setItem(savedKey,JSON.stringify(values))}catch{setHint("Favorites are available for this session only.")}
             }}>
-            <Star fill={saved.includes(name)?"currentColor":"none"} />
+            <Star fill={saved.includes(favorite)?"currentColor":"none"} />
           </button>
         )}
         <button
@@ -214,48 +241,45 @@ export function ArtistSearch({ e }: { e: Editor }) {
           <Search />
         </button>
       </form>
-      <div className={s.tools}>
-        <select aria-label="Image source" value={source} disabled={adding>=0} onChange={ev=>{
-          const value=ev.target.value as Source;
-          setSource(value);
-          if(input.trim() || name) void search(input.trim() || name,value);
-        }}>
-          <option value="feed">ArtStation</option>
-          <option value="museum">Art Institute of Chicago</option>
-        </select>
-        {!!works.length && <select aria-label="Sort loaded images" value={oldest?"old":"new"} onChange={ev=>{setOldest(ev.target.value==="old");setLimit(24)}}>
-          <option value="new">Newest first</option><option value="old">Oldest first</option>
-        </select>}
       </div>
-      {!!saved.length && <div className={s.examples} aria-label="Favorites">
-        {saved.map(x=><button key={x} onClick={()=>void search(x)}>{x}</button>)}
-      </div>}
       {!name && (
         <>
-          <p>
-            Search by name, @handle or ArtStation profile URL. Drag artwork onto the canvas or use + to place it in the center.
-          </p>
+          {!!saved.length && <>
+            <p className={s.label}>Saved</p>
+            <div className={s.examples} aria-label="Favorites">
+              {saved.map(x => <button key={x} onClick={() => x.startsWith("topic:")
+                ? void search(x.slice(6),"topics") : void search(x,"feed")}>
+                {x.startsWith("topic:") ? x.slice(6) : x}
+              </button>)}
+            </div>
+          </>}
+          {topic && <>
+            <p className={s.label}>Explore artwork</p>
+            <div className={s.examples}>
+              {["Genshin Impact","Character design","Cyberpunk","Fantasy landscapes","Portrait study"].map(x =>
+                <button key={x} onClick={() => void search(x,"topics")}>{x}</button>)}
+            </div>
+          </>}
+          <p className={s.label}>Artist portfolios</p>
           <div className={s.examples}>
-            {["GUWEIZ", "SamDoesArts", "WLOP"].filter(x=>!saved.includes(x)).map((x) => (
-              <button key={x} onClick={() => void search(x)}>
-                {x}
-              </button>
-            ))}
+            {["GUWEIZ","SamDoesArts","WLOP"].filter(x=>!saved.includes(x)).map(x =>
+              <button key={x} onClick={() => void search(x,"feed")}>{x}</button>)}
           </div>
+          <p className={s.empty}>Drag artwork to the canvas or use <Plus aria-label="plus"/> to place it in the center.</p>
         </>
       )}
       {name && (
         <>
-          {!!works.length && <input className={s.filter} placeholder="Filter loaded titles" aria-label="Filter loaded titles" value={filter} onChange={ev=>{setFilter(ev.target.value);setLimit(24)}} />}
-          <p role="status">{loading ? "Loading images…" : hint || (source==="museum"?"Museum matches":"@"+current.handle) + " · " + matches.length + " of " + works.length + " loaded"}</p>
           <div className={s.links}>
-            <a href={current.google} target="_blank" rel="noreferrer">
-              Google Images <ArrowUpRight />
-            </a>
-            <a href={current.portfolio} target="_blank" rel="noreferrer">
-              ArtStation <ArrowUpRight />
-            </a>
+            <p role="status">{loading ? "Loading artwork…" : hint || (filter ? matches.length + " of " : "") + works.length + (topic ? " artworks" : " images by @" + current.handle)}</p>
+            <a href={destination} target="_blank" rel="noreferrer">Open ArtStation <ArrowUpRight /></a>
           </div>
+          {!!works.length && <div className={s.tools}>
+            <input className={s.filter} placeholder={topic ? "Filter loaded titles or artists" : "Filter loaded titles"} aria-label="Filter loaded titles" value={filter} onChange={ev=>{setFilter(ev.target.value);setLimit(24)}} />
+            {!topic && <select aria-label="Sort loaded images" value={oldest?"old":"new"} onChange={ev=>{setOldest(ev.target.value==="old");setLimit(24)}}>
+              <option value="new">Newest first</option><option value="old">Oldest first</option>
+            </select>}
+          </div>}
         </>
       )}
       {selected?.source && (
@@ -311,7 +335,7 @@ export function ArtistSearch({ e }: { e: Editor }) {
                     }
                   }}
                 />
-                <span>{work.title}</span>
+                <span title={work.title}>{work.title}{work.author && <small>{work.author}</small>}</span>
               </a>
               <button
                 aria-label={"Add " + work.title + " to canvas"}

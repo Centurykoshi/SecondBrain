@@ -38,9 +38,9 @@ test("artist search, source credit and canvas undo", async ({ page: p }) => {
   );
   await open(p);
   await p.getByRole("button", { name: "WLOP", exact: true }).click();
-  await expect(p.getByRole("link", { name: "Google Images" })).toHaveAttribute(
+  await expect(p.getByRole("link", { name: "Open ArtStation" })).toHaveAttribute(
     "href",
-    /google\.com\/search\?udm=2&q=wlop\+artwork/,
+    /artstation\.com\/wlop/,
   );
   await expect(p.getByRole("link", { name: /Example/ })).toHaveAttribute(
     "href",
@@ -81,9 +81,9 @@ test("mobile handles feed failure and escapes artist names", async ({
   const field = p.getByRole("textbox", { name: "Artist name or handle" });
   await field.fill("A & B");
   await field.press("Enter");
-  await expect(p.getByRole("link", { name: "Google Images" })).toHaveAttribute(
+  await expect(p.getByRole("link", { name: "Open ArtStation" })).toHaveAttribute(
     "href",
-    /q=A\+%26\+B\+artwork/,
+    /q=A\+%26\+B&/,
   );
   await field.press("Escape");
   await expect(field).toHaveCount(0);
@@ -138,4 +138,36 @@ test("drag places detailed artwork at the drop point and keeps its source", asyn
   expect(pos.count).toBe(1);
   expect(Math.abs(pos.x-190)).toBeLessThan(2);
   expect(Math.abs(pos.y-310)).toBeLessThan(2);
+});
+
+test("opens on artwork, loads another topic page and switches to a handle",async({page:p})=>{
+  await p.setViewportSize({width:390,height:760});
+  const calls:string[]=[];
+  await p.route("https://cdna.artstation.com/**",r=>r.fulfill({path:"tests/fixtures/flower.jpg",contentType:"image/jpeg"}));
+  await p.route("**/api/artist?*",r=>{
+    const params=new URL(r.request().url()).searchParams;
+    const page=Number(params.get("page"));
+    calls.push([params.get("artist"),params.get("source"),page].join("/"));
+    const images=Array.from({length:24},(_,i)=>({
+      title:"Artwork "+page+"-"+i,author:"Creator "+i,
+      link:"https://www.artstation.com/artwork/abc",
+      image:"https://cdna.artstation.com/p/assets/images/images/"+page+"/"+i+"/large/art.jpg"
+    }));
+    return r.fulfill({json:{images,more:page===1 && params.get("source")==="topics"}});
+  });
+  const panel=await open(p);
+  await expect(panel.getByRole("button",{name:"Artwork",exact:true})).toHaveAttribute("aria-pressed","true");
+  const field=panel.getByLabel("Search artwork");
+  await field.fill("Genshin Impact");
+  await field.press("Enter");
+  await expect(panel.locator("figure")).toHaveCount(24);
+  expect(calls).toEqual(["Genshin Impact/topics/1"]);
+  expect(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+  await panel.getByRole("button",{name:"Load more"}).scrollIntoViewIfNeeded();
+  await expect(panel.locator("figure")).toHaveCount(48);
+  expect(calls[1]).toBe("Genshin Impact/topics/2");
+  await field.fill("@WLOP");
+  await field.press("Enter");
+  await expect(panel.getByRole("button",{name:"Artists",exact:true})).toHaveAttribute("aria-pressed","true");
+  await expect.poll(()=>calls.includes("wlop/projects/1")).toBe(true);
 });

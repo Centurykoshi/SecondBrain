@@ -109,26 +109,27 @@ export async function projects(name:string){
   return {images,more:false};
 }
 
-export async function museum(name:string,page:number){
-  const params = new URLSearchParams({
-    q:name, page:String(page), limit:"24",
-    fields:"id,title,image_id,artist_title,date_start,is_public_domain",
-    "query[term][is_public_domain]":"true"
-  });
-  const response = await publicData("https://api.artic.edu/api/v1/artworks/search?"+params);
-  if(!Array.isArray(response.data)) throw Error("Collection unavailable");
-  const images:Artwork[] = [];
-  for(const row of response.data){
-    if(!row.is_public_domain || typeof row.image_id!=="string" ||
-       !/^[a-f0-9-]{36}$/i.test(row.image_id) || !Number.isSafeInteger(row.id)) continue;
-    const base = "https://www.artic.edu/iiif/2/"+row.image_id+"/full/";
+export async function topics(name: string, page: number) {
+  const url = "https://www.artstation.com/api/v2/search/projects.json?query=" +
+    encodeURIComponent(name) + "&page=" + page + "&per_page=24";
+  const response = await publicData(url);
+  if (!Array.isArray(response.data)) throw Error("Search unavailable");
+  const images: Artwork[] = [];
+  const seen = new Set<string>();
+  for (const row of response.data) {
+    const cover = row?.smaller_square_cover_url;
+    if (!validImage(cover) || row.hide_as_adult || row.is_adult || row.is_adult_content ||
+      typeof row.hash_id !== "string" || !/^[\w-]+$/.test(row.hash_id)) continue;
+    const image = cover.replace("/smaller_square/", "/large/");
+    const id = artworkId(image);
+    if (seen.has(id)) continue;
+    seen.add(id);
     images.push({
-      title:[row.title,row.artist_title].filter(Boolean).join(" · ").slice(0,110),
-      link:"https://www.artic.edu/artworks/"+row.id,
-      thumb:base+"200,/0/default.jpg",
-      image:base+"843,/0/default.jpg",
-      date:Number(row.date_start)||0
+      image, thumb: cover,
+      title: String(row.title || name).trim().slice(0,110) || name,
+      author: String(row.user?.full_name || row.user?.username || "").slice(0,80),
+      link: "https://www.artstation.com/artwork/" + row.hash_id,
     });
   }
-  return {images,more:page<response.pagination?.total_pages};
+  return { images, more: response.data.length > 0 && page * 24 < response.total_count };
 }

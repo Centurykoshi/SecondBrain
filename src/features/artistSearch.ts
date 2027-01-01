@@ -1,4 +1,4 @@
-export type Artwork = { image: string; title: string; link: string; thumb?: string; date?: number };
+export type Artwork = { image: string; title: string; link: string; author?: string; thumb?: string; date?: number };
 
 export function artistSearch(input: string) {
   const profile = input.trim().match(/^https?:\/\/(?:(?:www\.)?artstation\.com\/([\w-]+)|([\w-]+)\.artstation\.com)\/?(?:[?#].*)?$/i);

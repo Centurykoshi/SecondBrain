@@ -104,3 +104,18 @@ it("reads individual images from older public projects and excludes unrelated ho
   const r=await route("artist=guweiz&source=projects");
   expect((await r.json()).images).toHaveLength(2);
 });
+
+it("searches topics with spaces and keeps only public ArtStation covers",async()=>{
+  const row={hash_id:"abc",title:"Beidou",user:{full_name:"Raiko"},smaller_square_cover_url:image.replace("/large/","/smaller_square/")};
+  const fetcher=vi.fn(async (url:string)=>{
+    const params=new URL(url).searchParams;
+    expect(params.get("query")).toBe("Genshin Impact");
+    expect(params.get("page")).toBe("2");
+    return Response.json({total_count:60,data:[row,row,{...row,is_adult_content:true,smaller_square_cover_url:image.replace("art.jpg","other.jpg")},{...row,smaller_square_cover_url:"https://example.org/image.jpg"}]});
+  });
+  vi.stubGlobal("fetch",fetcher);
+  const response=await route("artist=Genshin+Impact&source=topics&page=2");
+  expect(await response.json()).toEqual({images:[{image,thumb:row.smaller_square_cover_url,author:"Raiko",title:"Beidou",link}],more:true});
+  expect((await route("artist=Monet&source=museum")).status).toBe(400);
+  expect(fetcher).toHaveBeenCalledTimes(1);
+});
