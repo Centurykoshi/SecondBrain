@@ -21,4 +21,8 @@ jobs:
       - run: npx vitest run tests/unit/live-transcription.test.ts tests/unit/voice-audio.test.ts
       - run: npm run build
       - run: npx playwright install chromium
-      - run: npx playwright test voice-stream.spec.ts microphone.spec.ts 'voice\.spec\.ts'
+      - run: npx playwright test voice-stream.spec.ts
+        env:
+          VERCEL_ENV: preview
+          VERCEL_GIT_COMMIT_REF: preview/voice-notes
+      - run: npx playwright test microphone.spec.ts 'voice\.spec\.ts'
