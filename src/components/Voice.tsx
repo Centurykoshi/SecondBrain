@@ -20,6 +20,7 @@ export function Voice({ e, liveEnabled = false }: { e: Editor; liveEnabled?: boo
   const [attempt, retry] = useState(0);
   const [prompt, setPrompt] = useState(false);
 
+  const silenced = useRef("");
   const generation = useRef(0);
   const liveConnection = useRef<LiveTranscription | undefined>(undefined);
   const liveDrain = useRef<LiveDrain | undefined>(undefined);
@@ -48,6 +49,7 @@ export function Voice({ e, liveEnabled = false }: { e: Editor; liveEnabled?: boo
   const enabled = !!target;
   function startHere() {
     if (eligible) {
+      silenced.current = "";
       permit(token + (editing ? "/edit" : ""));
       retry(n => n + 1);
     } else e.message("Draw a text area, double-click to edit, or select an item and tap the mic.");
@@ -100,6 +102,11 @@ export function Voice({ e, liveEnabled = false }: { e: Editor; liveEnabled?: boo
     const pending = liveDrain.current;
     if (pending && (pending.id !== id || pending.scope !== scope)) pending.cancel();
     if (mode !== "on" || !target) return;
+    // Refocusing the window or reselecting this item must not undo an idle stop.
+    if (silenced.current === token) {
+      setPhase("paused");
+      return;
+    }
     const targetId = target.id;
     // A blank area becomes a selected shape at the first committed phrase.
     // Carry this recording across that transition only, never a later selection.
@@ -120,7 +127,7 @@ export function Voice({ e, liveEnabled = false }: { e: Editor; liveEnabled?: boo
     const clips = new ClipQueue();
     const waiting = new PendingAudio();
     const input = new Activity();
-    let lastSpeech = performance.now();
+    let lastSpeech = performance.now(), previousVoice = false;
     let idleTimer: number | undefined;
     function checkIdle() {
       if (closed || stopping) return;
@@ -129,9 +136,11 @@ export function Voice({ e, liveEnabled = false }: { e: Editor; liveEnabled?: boo
         idleTimer = window.setTimeout(checkIdle, left);
         return;
       }
-      dispose(false, true);
+      silenced.current = token;
+      if (live) stopFromControl();
+      else dispose(false, true);
       setPhase("paused");
-      e.message("Voice paused after silence. Tap the mic to resume.");
+      e.message("Microphone off after " + mic.seconds + " seconds of silence. Tap to resume.");
     }
     let writing = false, retries = 0, stopping = false, rotating = false;
     let pump: number | undefined;
@@ -328,7 +337,10 @@ export function Voice({ e, liveEnabled = false }: { e: Editor; liveEnabled?: boo
     }
     window.addEventListener("keydown", cancel, true);
     function deliver(frame: Int16Array) {
-      if (input.detect(frame)) lastSpeech = performance.now();
+      // Require two consecutive 20 ms frames so an isolated click won't reset the timer.
+      const voiced = input.detect(frame);
+      if (voiced && previousVoice) lastSpeech = performance.now();
+      previousVoice = voiced;
       if (!live) detector.push(frame);
       else if (liveReady && live.accepting && !waiting.size) live.push(frame);
       else if (!waiting.add(frame)) {
@@ -558,7 +570,7 @@ export function Voice({ e, liveEnabled = false }: { e: Editor; liveEnabled?: boo
             choose("on");
             startHere();
           } else if (phase === "idle" && eligible) startHere();
-          else if (phase === "paused") retry(n => n + 1);
+          else if (phase === "paused") startHere();
           else {
             stopLive.current?.();
             choose("off");

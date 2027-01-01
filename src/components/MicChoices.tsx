@@ -58,13 +58,13 @@ export function MicChoices({devices}: {devices: MediaDeviceInfo[]}) {
         "Allow microphone access to see available inputs."}</small>}
     </div>
     <div className={s.timeout}>
-      <span className={s.title}>Pause after silence</span>
-      <div role="radiogroup" aria-label="Pause after silence" className={s.track}>
-        {[10,15,30,60,120,300].map(n => <label key={n}>
+      <span className={s.title}>Stop microphone after silence</span>
+      <div role="radiogroup" aria-label="Stop microphone after silence" className={s.track}>
+        {[10,15,30].map(n => <label key={n}>
           <input type="radio" name={id+"-silence"} checked={seconds === n}
-            aria-label={n < 60 ? n+" seconds" : n === 60 ? "1 minute" : n/60+" minutes"}
+            aria-label={n+" seconds"}
             onChange={()=>changeMic({seconds:n})}/>
-          <span>{n < 60 ? n+" s" : n/60+" min"}</span>
+          <span>{n+" s"}</span>
         </label>)}
       </div>
     </div>

@@ -23,7 +23,7 @@
 }
 .device .list button span { text-align:left; white-space:normal; overflow-wrap:anywhere; }
 .device .list button[aria-selected=true] { background:color-mix(in srgb,var(--accent) 11%,transparent); color:var(--accent-ink); }
-.track { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); background:var(--hover); border-radius:12px; padding:4px; gap:3px; }
+.track { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); background:var(--hover); border-radius:12px; padding:4px; gap:3px; }
 .choices .timeout .track label {
   position:relative; min-height:38px; padding:0; border:0; cursor:pointer; display:grid;
   grid-template-columns:1fr; gap:0; min-width:0;

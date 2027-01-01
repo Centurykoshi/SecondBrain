@@ -22,7 +22,7 @@ function read() {
     for (const k of Object.keys(defaultsMic) as (keyof MicPrefs)[]) {
       if (typeof saved?.[k] === typeof defaultsMic[k]) Object.assign(next, { [k]: saved[k] });
     }
-    if (![10, 15, 30, 60, 120, 300].includes(next.seconds)) next.seconds = 30;
+    if (![10, 15, 30].includes(next.seconds)) next.seconds = 30;
   } catch {}
   current = next;
   return next;

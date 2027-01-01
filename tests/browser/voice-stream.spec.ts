@@ -407,3 +407,21 @@ test("format only confirmed speech and do not send pre-existing note text", asyn
   await expect(p.getByLabel("Type in selected area")).toHaveValue("Private: Hello, world!");
   expect(requests).toEqual(["hello world"]);
 });
+
+test("voice activity restarts the 30 second silence timer and preserves final text",async({page:p})=>{
+  await p.clock.install();
+  const h=await setup(p);await begin(p);
+  await p.clock.fastForward(16000);
+  await tone(p,true);
+  await expect.poll(()=>h.peers[0]?.audio??0).toBeGreaterThan(3);
+  await tone(p,false);
+  await p.waitForTimeout(400);
+  final(h.peers[0],"Keep this sentence.");
+  await expect.poll(()=>shapes(p)).toEqual([expect.objectContaining({text:"Keep this sentence."})]);
+  await p.clock.fastForward(16000);
+  await expect(p.getByLabel("Listening · Turn off voice typing")).toBeVisible();
+  await p.clock.fastForward(15000);
+  await expect(p.getByLabel("Resume voice typing")).toBeVisible();
+  expect((await shapes(p))[0].text).toBe("Keep this sentence.");
+  expect(h.count()).toEqual({tokens:1,batch:0});
+});
