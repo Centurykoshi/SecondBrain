@@ -1,4 +1,3 @@
-import { paperFold, drawFold } from "./paperFold";
 import { attachment, photoInnerBounds, tapeBounds } from "../editor/clip";
 import type { Shape } from "../editor/model";
 import type { Paint } from "../editor/render";
@@ -48,8 +47,6 @@ export function photo(c: C, s: Shape, o: Paint) {
     m = Math.min(w, h),
     inner = photoInnerBounds(w, h, p),
     { x, y, w: iw, h: ih } = inner,
-    fold = paperFold(inner, o.z, p.lift),
-    paper = fold?.sheet,
     detail = m * o.z > 145,
     shadow = o.shadows && p.shadow && detail;
   const img = o.image?.(s),
@@ -63,18 +60,14 @@ export function photo(c: C, s: Shape, o: Paint) {
   }
   // Keep the old backing under transparent pixels, but never paint a frame.
   c.fillStyle = "#fff";
-  if (paper) c.fill(paper);
-  else c.fillRect(x, y, iw, ih);
+  c.fillRect(x, y, iw, ih);
   c.restore();
   if (img) {
     const { crop: r } = p;
     c.save();
-    if (paper) c.clip(paper);
-    else {
-      c.beginPath();
-      c.rect(x, y, iw, ih);
-      c.clip();
-    }
+    c.beginPath();
+    c.rect(x, y, iw, ih);
+    c.clip();
     if (
       p.brightness !== 1 ||
       p.contrast !== 1 ||
@@ -90,9 +83,7 @@ export function photo(c: C, s: Shape, o: Paint) {
     c.restore();
   } else {
     c.fillStyle = "#e0e4e9";
-    if (paper) c.fill(paper);
-    else c.fillRect(x, y, iw, ih);
+    c.fillRect(x, y, iw, ih);
   }
-  if (fold) drawFold(c, fold, o.z, shadow);
   if (o.clips) tape(c, s);
 }

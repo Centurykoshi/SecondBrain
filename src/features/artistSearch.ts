@@ -35,22 +35,3 @@ export function artworkId(image:string) {
 export function smallPreview(image:string) {
   return image.replace(/\/(?:medium|large|original|4k)\//,"/small/");
 }
-
-export async function referenceFile(blob: Blob) {
-  const bitmap = await createImageBitmap(blob);
-  try {
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.min(200, bitmap.width);
-    canvas.height = Math.max(1, Math.round(bitmap.height * canvas.width / bitmap.width));
-    const context = canvas.getContext("2d");
-    if (!context) throw Error("Image conversion unavailable");
-    context.imageSmoothingQuality = "high";
-    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    const result = await new Promise<Blob>((resolve, reject) =>
-      canvas.toBlob(value => value ? resolve(value) : reject(Error("Conversion failed")), "image/webp", 0.92)
-    );
-    return new File([result], "reference." + result.type.split("/")[1], {type:result.type});
-  } finally {
-    bitmap.close();
-  }
-}

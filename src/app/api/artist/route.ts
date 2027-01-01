@@ -34,8 +34,7 @@ export async function GET(request: Request) {
       work.image !== params.get("expected")
     )
       return new Response(null, { status: 409 });
-    const candidates = params.get("size")==="200" && work.thumb
-      ? [work.thumb,work.image] : [work.image];
+    const candidates = [work.image];
     if(source!=="museum") candidates.push(work.image.replace("/large/","/medium/"));
     for(const url of new Set(candidates)){
     try{

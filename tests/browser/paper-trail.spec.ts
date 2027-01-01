@@ -61,8 +61,7 @@ test("artist search, source credit and canvas undo", async ({ page: p }) => {
     bitmap.close();
     return width;
   });
-  expect(pixels).toBeGreaterThan(0);
-  expect(pixels).toBeLessThanOrEqual(200);
+  expect(pixels).toBeGreaterThan(200);
   await p.keyboard.press("Escape");
   await p.keyboard.press("Control+z");
   await expect
@@ -113,4 +112,30 @@ test("gallery scrolls beyond 48 and retains feed indexes after filtering",async 
   const request=p.waitForRequest(r=>r.url().includes("work="));
   await p.getByLabel("Add Piece 73 to canvas").click();
   expect(new URL((await request).url()).searchParams.get("work")).toBe("73");
+});
+
+test("drag places detailed artwork at the drop point and keeps its source", async ({page:p})=>{
+  const image="https://cdna.artstation.com/p/assets/images/images/123/large/work.jpg";
+  const link="https://www.artstation.com/artwork/detail";
+  await p.route("https://cdna.artstation.com/**",r=>r.fulfill({path:"tests/fixtures/flower.jpg",contentType:"image/jpeg"}));
+  await p.route("**/api/artist?*",r=>{
+    const params=new URL(r.request().url()).searchParams;
+    if(!params.has("work")) return r.fulfill({json:[{image,link,title:"Study"}]});
+    expect(params.get("expected")).toBe(image);
+    expect(params.has("size")).toBe(false);
+    return r.fulfill({path:"tests/fixtures/flower.jpg",contentType:"image/jpeg"});
+  });
+  await open(p);
+  await p.getByRole("button",{name:"WLOP",exact:true}).click();
+  await p.evaluate(()=>window.paperboard.top.setAttribute("data-drop-test",""));
+  await p.getByAltText("Study").dragTo(p.locator("[data-drop-test]"),{targetPosition:{x:190,y:310}});
+  await expect.poll(()=>p.evaluate(()=>window.paperboard.shapes.at(-1)?.reference?.source)).toBe(link);
+  const pos=await p.evaluate(()=>{
+    const e=window.paperboard, s=e.shapes.at(-1)!;
+    return { x:(s.x+s.w/2)*e.cam.zoom+e.cam.x, y:(s.y+s.h/2)*e.cam.zoom+e.cam.y,
+      count:e.shapes.filter(row=>row.reference).length };
+  });
+  expect(pos.count).toBe(1);
+  expect(Math.abs(pos.x-190)).toBeLessThan(2);
+  expect(Math.abs(pos.y-310)).toBeLessThan(2);
 });

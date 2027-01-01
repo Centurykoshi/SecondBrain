@@ -1,7 +1,7 @@
 name: Artist gallery
 on:
   push:
-    branches: [feature/artist-gallery]
+    branches: [feature/artist-gallery, feature/artist-quality]
 permissions:
   contents: read
 jobs:

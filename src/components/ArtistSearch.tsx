@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowUpRight, Star, Plus, Search, X } from "lucide-react";
 import type { Editor } from "../editor/Editor";
-import { artistSearch, artworkId, smallPreview, referenceFile, type Artwork } from "../features/artistSearch";
+import { artistSearch, artworkId, smallPreview, type Artwork } from "../features/artistSearch";
 import s from "./ArtistSearch.module.css";
 
 type Source = "feed" | "projects" | "museum";
@@ -34,13 +34,17 @@ export function ArtistSearch({ e }: { e: Editor }) {
   const [hint, setHint] = useState("");
   const [adding, setAdding] = useState(-1);
   const request = useRef<AbortController | null>(null);
+  const drag = useRef<AbortController | null>(null);
   const field = useRef<HTMLInputElement>(null);
   const current = artistSearch(name);
   const selected =
     e.selected.length === 1 ? e.selected[0].reference : undefined;
   useEffect(() => {
     field.current?.focus();
-    return () => request.current?.abort();
+    return () => {
+      request.current?.abort();
+      drag.current?.abort();
+    };
   }, []);
   useEffect(() => {
     const button = sentinel.current;
@@ -121,7 +125,7 @@ export function ArtistSearch({ e }: { e: Editor }) {
       if(!job.signal.aborted) setLoading(false);
     }
   }
-  async function add(work: Result, index: number) {
+  async function add(work: Result, index: number, point = e.center) {
     if (adding >= 0 || loading || e.busy) return;
     const board = e.board.id,
       page = e.pid;
@@ -134,11 +138,13 @@ export function ArtistSearch({ e }: { e: Editor }) {
         page: String(work.page),
         work: String(work.index),
         expected: work.image,
-        size: "200",
       });
       const r = await fetch("/api/artist?" + params, { signal: job.signal });
       if (!r.ok) throw Error();
-      const file = await referenceFile(await r.blob());
+      const blob = await r.blob();
+      const file = new File([blob], "reference." + blob.type.split("/")[1], {
+        type: blob.type,
+      });
       if (
         job.signal.aborted ||
         e.board.id !== board ||
@@ -147,7 +153,7 @@ export function ArtistSearch({ e }: { e: Editor }) {
         e.busy
       )
         return;
-      await e.importFiles([file], e.center, {
+      await e.importFiles([file], point, {
         title: work.title,
         source: work.link,
       });
@@ -227,7 +233,7 @@ export function ArtistSearch({ e }: { e: Editor }) {
       {!name && (
         <>
           <p>
-            Search by name, @handle or ArtStation profile URL. Canvas copies are up to 200 px wide.
+            Search by name, @handle or ArtStation profile URL. Drag artwork onto the canvas or use + to place it in the center.
           </p>
           <div className={s.examples}>
             {["GUWEIZ", "SamDoesArts", "WLOP"].filter(x=>!saved.includes(x)).map((x) => (
@@ -261,9 +267,37 @@ export function ArtistSearch({ e }: { e: Editor }) {
         <div className={s.gallery}>
           {matches.slice(0,limit).map((work) => (
             <figure key={work.image}>
-              <a href={work.link} target="_blank" rel="noreferrer">
+              <a href={work.link} target="_blank" rel="noreferrer"
+                draggable
+                onDragStart={ev => {
+                  if (loading || adding >= 0 || e.busy || e.walking) {
+                    ev.preventDefault();
+                    return;
+                  }
+                  drag.current?.abort();
+                  const active = new AbortController();
+                  drag.current = active;
+                  const board = e.board.id;
+                  const page = e.pid;
+                  ev.dataTransfer.effectAllowed = "copy";
+                  ev.dataTransfer.setData("text/uri-list", work.image);
+                  ev.dataTransfer.setData("text/plain", work.image);
+                  ev.dataTransfer.setData("application/x-secondbrain-artwork", "1");
+                  e.top.addEventListener("drop", event => {
+                    if (!event.dataTransfer?.types.includes("application/x-secondbrain-artwork")) return;
+                    event.preventDefault();
+                    event.stopImmediatePropagation();
+                    active.abort();
+                    if (board === e.board.id && page === e.pid && !e.walking) {
+                      void add(work, works.indexOf(work), e.xy(event));
+                    }
+                  }, { capture: true, signal: active.signal });
+                }}
+                onDragEnd={() => drag.current?.abort()}
+              >
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
+                  draggable={false}
                   loading="lazy"
                   referrerPolicy="no-referrer"
                   alt={work.title}
@@ -282,7 +316,7 @@ export function ArtistSearch({ e }: { e: Editor }) {
               <button
                 aria-label={"Add " + work.title + " to canvas"}
                 disabled={adding >= 0 || loading}
-                title="Save a copy up to 200 px wide"
+                title="Add high-quality reference to the center"
                 onClick={() => void add(work, works.indexOf(work))}
               >
                 {adding >= 0 && works[adding] === work ? "…" : <Plus />}

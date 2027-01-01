@@ -513,7 +513,7 @@ export class View extends Document {
         });
         const a = await prepare(
           f,
-          this.prefs.quality,
+          credit ? true : this.prefs.quality,
           this.prefs.original,
           abort.signal,
         );
@@ -524,7 +524,7 @@ export class View extends Document {
         const factor =
           Math.min(
             1,
-            Math.min(510, this.w * 0.5) / a.w,
+            Math.min(credit ? 200 : 510, this.w * 0.5) / a.w,
             Math.min(440, this.h * 0.61) / a.h,
           ) / z;
         const w = a.w * factor,

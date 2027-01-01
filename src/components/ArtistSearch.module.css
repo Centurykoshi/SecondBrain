@@ -160,3 +160,7 @@
 .filter, .panel .more { width:100%; margin-top:8px; box-sizing:border-box; }
 .panel .more { color:var(--accent-ink); font-size:13px; }
 .examples button { overflow-wrap:anywhere; max-width:100%; }
+
+.gallery figure a { cursor: grab; }
+.gallery figure a:active { cursor: grabbing; }
+.gallery img { user-select: none; }

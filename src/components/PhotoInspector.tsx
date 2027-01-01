@@ -154,11 +154,6 @@ export function PhotoFields({
           on={(shadow) => change({ shadow })}
         />
         <PhotoSwitch
-          label="Extra corner lift"
-          checked={p.lift}
-          on={(lift) => change({ lift })}
-        />
-        <PhotoSwitch
           label="Animate"
           checked={p.animate}
           on={(animate) => change({ animate })}

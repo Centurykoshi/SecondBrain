@@ -1,4 +1,3 @@
-import { paperFold, drawFold } from "../features/paperFold";
 import { getStroke } from "perfect-freehand";
 import { isInk, isText, px, type Shape } from "./model";
 import { vertices } from "./geometry";
@@ -216,10 +215,6 @@ export function paint(c: C, s: Shape, o: Paint) {
   else if (isText(s)) {
     const text = o.editing !== s.id ? layout(c, s) : undefined;
     if (s.kind === "note") {
-      // Keep the curl inside the blank margin when text fills the note.
-      const margin = text ? h - Math.max(text.pad, (h-text.h)/2) - text.h : h;
-      const fold = paperFold({x:0, y:0, w, h}, o.z, false, Math.max(0, margin));
-
       c.save();
       if (s.shadow && o.shadows) {
         c.shadowColor = "#12121233";
@@ -227,10 +222,8 @@ export function paint(c: C, s: Shape, o: Paint) {
         c.shadowOffsetY = 3 * o.z;
       }
       c.fillStyle = s.paper;
-      if (fold) c.fill(fold.sheet);
-      else c.fillRect(0, 0, w, h);
+      c.fillRect(0, 0, w, h);
       c.restore();
-      if (fold) drawFold(c, fold, o.z, s.shadow && o.shadows, s.paper);
       if (o.clips) tape(c, s);
     }
     if (text) {
