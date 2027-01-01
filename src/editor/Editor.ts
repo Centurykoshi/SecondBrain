@@ -21,6 +21,7 @@ import {
   type Shape,
   type Sample,
   type Tool,
+  uid,
   isInk,
   isText,
   middle,
@@ -43,6 +44,7 @@ import {
   union,
 } from "./geometry";
 import { layout } from "./render";
+import { copyImage } from "../features/export";
 import { Cache } from "../features/cache";
 type Gesture = {
   id: number;
@@ -80,6 +82,7 @@ const keyboardDialogs = [
   "settings",
   "searchAll",
   "savedViews",
+  "photoView",
 ];
 // Keep the exact drawing point visible against both light and dark artwork.
 const nib = `<svg xmlns="http://www.w3.org/2000/svg" width="25" height="25" fill="none">
@@ -93,6 +96,12 @@ export function drawingCursor(tool: Tool) {
 
 export class Editor extends View {
   cloud?: Cloud;
+  private clipboardToken = "";
+  previewAsset = "";
+  viewPhoto(asset: string) {
+    this.previewAsset = asset;
+    this.ui.setState({ popup: "photoView", showStyles: false });
+  }
   constructor(
     readonly account?: Account,
     readonly accountsEnabled = false,
@@ -245,6 +254,10 @@ export class Editor extends View {
           void this.followPortal(s.portal);
           return;
         }
+        if (s?.kind === "image" && s.asset) {
+          this.viewPhoto(s.asset);
+          return;
+        }
         if (!s && this.insideSelection(p, this.rect)) return;
         if (!s || (isText(s) && !s.locked))
           this.edit(s || this.newText(p, false), false, false, s ? local(s, p) : undefined);
@@ -324,9 +337,12 @@ export class Editor extends View {
       (ev) => {
         if (!ev.clipboardData || this.walking) return;
         const c = ev.clipboardData,
-          files = Array.from(c.files),
+          files = Array.from(c.files.length ? c.files : Array.from(c.items ?? [])
+            .map(item => item.getAsFile()).filter((f): f is File => !!f)),
           txt = c.getData("text/plain"),
-          localShapes = this.clipboard.length && (c.getData("application/x-paperboard") || c.getData("text/html").includes("data-paperboard-local"));
+          localShapes = this.clipboard.length && this.clipboardToken &&
+            (c.getData("application/x-paperboard") === this.clipboardToken ||
+              c.getData("text/html").includes('data-paperboard-local="' + this.clipboardToken + '"'));
         if (this.typing(ev)) {
           // Area text stays native for plain text. File or app-shape paste
           // retains the pre-existing canvas import/clone workflow.
@@ -339,17 +355,12 @@ export class Editor extends View {
           this.finishText(this.state.edit, target.value, !target.value.trim());
           this.top.focus({ preventScroll: true });
         }
-        if (files.length) {
+        if (files.length && !localShapes) {
           ev.preventDefault();
           void this.importFiles(files);
           return;
         }
-        if (
-          this.clipboard.length &&
-          (c.getData("application/x-paperboard") ||
-            c.getData("text/html").includes("data-paperboard-local") ||
-            !txt)
-        ) {
+        if (localShapes) {
           ev.preventDefault();
           const r = union(this.clipboard),
             p = world(this.cam, this.pointer || this.center);
@@ -372,15 +383,28 @@ export class Editor extends View {
       if (this.typing(ev) || !this.ids.size) return;
       ev.preventDefault();
       this.clipboard = this.selected;
-      ev.clipboardData?.setData("application/x-paperboard", this.board.id);
+      const token = this.clipboardToken = uid();
+      ev.clipboardData?.setData("application/x-paperboard", token);
       ev.clipboardData?.setData(
         "text/html",
-        "<span data-paperboard-local>Paperboard selection</span>",
+        '<span data-paperboard-local="' + token + '">Paperboard selection</span>',
       );
       ev.clipboardData?.setData(
         "text/plain",
         this.selected.map((s) => s.text || "").join("\n"),
       );
+      const photo = this.clipboard.length === 1 ? this.clipboard[0] : undefined;
+      if (photo?.kind === "image" && photo.asset) {
+        if (typeof navigator.clipboard?.write === "function" && typeof ClipboardItem !== "undefined") {
+          const file = this.repo.get(photo.asset).then(asset => {
+            if (!asset) throw Error("Missing photo");
+            return asset.file;
+          });
+          void copyImage(file, token).catch(() => {
+            this.message("Photo copied within Second Brain only. Check clipboard permissions.");
+          });
+        } else this.message("Photo copied within Second Brain only.");
+      }
       if (ev.type === "cut") this.remove();
     };
     window.addEventListener("copy", copy, opt);

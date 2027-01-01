@@ -7,7 +7,10 @@
 }
 .title {
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
   gap: 2px;
   padding: 2px 3px 7px;
 }
@@ -321,3 +324,6 @@ label.switch {
     min-height: 44px;
   }
 }
+
+.inspector .title button { font-size: 13px; color: var(--accent-ink); background: var(--flat); }
+.inspector .title button svg { width: 15px; height: 15px; }

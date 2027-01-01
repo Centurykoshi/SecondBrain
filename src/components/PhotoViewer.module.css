@@ -1,0 +1,14 @@
+.viewer {
+  padding:0; margin:0; inset:0; width:100%; height:100dvh;
+  max-width:none; max-height:none; border:0; background:#151618; color:#fafafa;
+}
+.viewer[open] { display:grid; grid-template-rows:auto minmax(0,1fr); }
+.viewer::backdrop { background:#151618; }
+.viewer header { display:flex; align-items:center; gap:8px; padding: max(10px,env(safe-area-inset-top)) 16px 10px; }
+.viewer header span { margin-right:auto; font-size:14px; color:#ddd; font-variant-numeric:tabular-nums; }
+.viewer header button { height:40px; min-width:40px; padding:0 10px; background:#ffffff12; }
+.viewer header button:enabled:hover { background:#ffffff25; }
+.viewer header button svg { width:18px; height:18px; }
+.stage { overflow:auto; display:flex; min-width:0; padding:0 14px 14px; touch-action:pan-x pan-y; overscroll-behavior:contain; }
+.stage img { flex:none; margin:auto; width:100%; height:100%; object-fit:contain; cursor:pointer; }
+.stage[data-actual=true] img { width:auto; height:auto; max-width:none; max-height:none; cursor:pointer; }

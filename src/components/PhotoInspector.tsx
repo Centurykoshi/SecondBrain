@@ -3,6 +3,7 @@ import { useId, type CSSProperties, type ReactNode } from "react";
 import {
   ChevronDown,
   Copy,
+  Maximize2,
   FlipHorizontal,
   FlipVertical,
   RotateCcw,
@@ -177,6 +178,11 @@ export function PhotographInspector({ e, item }: { e: Editor; item: Shape }) {
     <div className={s.inspector}>
       <div className={s.title}>
         <h3>Photograph</h3>
+        {item.asset && (
+          <button title="Open full view" onClick={() => e.viewPhoto(item.asset!)}>
+            <Maximize2 aria-hidden /> Full view
+          </button>
+        )}
       </div>
       {item.asset && <ImagePalette e={e} item={item} key={item.asset} />}
       <PhotoFields p={p} change={(value) => e.photoChange(value)} />
