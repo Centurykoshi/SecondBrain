@@ -52,6 +52,7 @@ test("artist search, source credit and canvas undo", async ({ page: p }) => {
       p.evaluate(() => window.paperboard.shapes.at(-1)?.reference?.source),
     )
     .toBe(link);
+  expect(await p.evaluate(()=>window.paperboard.shapes.at(-1)?.w)).toBeLessThanOrEqual(200);
   await p.keyboard.press("Escape");
   await p.keyboard.press("Control+z");
   await expect

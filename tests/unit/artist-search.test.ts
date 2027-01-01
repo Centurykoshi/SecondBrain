@@ -75,3 +75,9 @@ it("returns a recoverable error for unavailable portfolios", async () => {
   );
   expect((await route("artist=wlop")).status).toBe(502);
 });
+
+it("reads past both old caps and resolves profile links",()=>{
+  const many=Array.from({length:105},(_,i)=>feed.replaceAll("art.jpg",i+".jpg")).join("");
+  expect(portfolio(many,"artist")).toHaveLength(105);
+  expect(artistSearch("https://www.artstation.com/WLOP/").handle).toBe("wlop");
+});

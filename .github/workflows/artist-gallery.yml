@@ -1,0 +1,24 @@
+name: Artist gallery
+on:
+  push:
+    branches: [feature/artist-gallery]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx eslint src/components/ArtistSearch.tsx src/server/artistFeed.ts src/app/api/artist/route.ts
+      - run: npx vitest run tests/unit/artist-search.test.ts tests/unit/voice-audio.test.ts
+      - run: npm run build
+      - run: npx playwright install chromium
+      - run: npx playwright test paper-trail.spec.ts

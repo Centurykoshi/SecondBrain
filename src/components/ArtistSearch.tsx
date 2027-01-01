@@ -1,13 +1,36 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowUpRight, Plus, Search, X } from "lucide-react";
+import { ArrowUpRight, Star, Plus, Search, X } from "lucide-react";
 import type { Editor } from "../editor/Editor";
-import { artistSearch, type Artwork } from "../features/artistSearch";
+import { artistSearch, artworkId, smallPreview, referenceFile, type Artwork } from "../features/artistSearch";
 import s from "./ArtistSearch.module.css";
+
+type Source = "feed" | "projects" | "commons";
+type Result = Artwork & { source: Source; page: number; index: number; query: string };
+const savedKey = "artist-search.favorites.v1";
+function favorites(): string[] {
+  try {
+    const values = JSON.parse(localStorage.getItem(savedKey) || "[]");
+    if (Array.isArray(values)) return values.filter(x => typeof x === "string");
+  } catch {}
+  return [];
+}
 
 export function ArtistSearch({ e }: { e: Editor }) {
   const [input, setInput] = useState("");
   const [name, setName] = useState("");
-  const [works, setWorks] = useState<Artwork[]>([]);
+  const [works, setWorks] = useState<Result[]>([]);
+  const [saved, setSaved] = useState(favorites);
+  const [source, setSource] = useState<Source>("feed");
+  const [filter, setFilter] = useState("");
+  const [oldest, setOldest] = useState(false);
+  const [limit, setLimit] = useState(24);
+  const [loading, setLoading] = useState(false);
+  const [next, setNext] = useState(0);
+  const sentinel = useRef<HTMLButtonElement>(null);
+  const matches = works.filter(w => w.title.toLowerCase().includes(filter.trim().toLowerCase()));
+  if (oldest) matches.reverse();
+  matches.sort((a,b) => ((b.date || 0) - (a.date || 0)) * (oldest ? -1 : 1));
+  const localMore = matches.length > limit;
   const [hint, setHint] = useState("");
   const [adding, setAdding] = useState(-1);
   const request = useRef<AbortController | null>(null);
@@ -19,55 +42,89 @@ export function ArtistSearch({ e }: { e: Editor }) {
     field.current?.focus();
     return () => request.current?.abort();
   }, []);
-  async function search(value: string) {
+  useEffect(() => {
+    const button = sentinel.current;
+    if (!button || loading || adding >= 0 || (!localMore && (!matches.length || filter || oldest || hint))) return;
+    const observer = new IntersectionObserver(entries => {
+      if (entries[0]?.isIntersecting) button.click();
+    }, {root:button.closest("aside"),rootMargin:"180px"});
+    observer.observe(button);
+    return () => observer.disconnect();
+  }, [localMore, limit, loading, matches.length, adding, filter, oldest, hint, next]);
+
+  async function search(value:string, provider:Source=source, cursor=0) {
     value = value.trim();
     if (!value || adding >= 0) return;
     request.current?.abort();
     const job = (request.current = new AbortController());
-    setInput(value);
-    setName(value);
-    setWorks([]);
-    const { handle } = artistSearch(value);
-    if (!handle || location.protocol === "file:") {
-      setHint(
-        "Open a search below, or try an ArtStation handle on the web app.",
-      );
+    const {handle} = artistSearch(value);
+    const query = provider==="commons" ? value.replace(/^@/,"") : handle;
+    const channel = provider==="commons" ? "commons" : cursor ? "projects" : "feed";
+    if (!cursor) {
+      setInput(value);
+      setName(value);
+      setSource(provider);
+      setWorks([]);
+      setFilter("");
+      setLimit(24);
+      setOldest(false);
+    }
+    setNext(0);
+    setLoading(false);
+    if (!query || location.protocol === "file:") {
+      setHint("Try an ArtStation handle or use the links below.");
       return;
     }
-    setHint("Looking for public projects…");
+    setLoading(true);
+    setHint("");
+    const page = cursor || 1;
     try {
-      const r = await fetch("/api/artist?artist=" + handle, {
-        signal: job.signal,
-      });
-      if (!r.ok) throw Error();
-      const images: Artwork[] = await r.json();
-      if (job.signal.aborted) return;
-      setWorks(images);
-      setHint(
-        images.length
-          ? "Recent work by @" + handle
-          : "No previews found. Check the handle or try Google Images.",
-      );
+      const params = new URLSearchParams({artist:query,source:channel,page:String(page)});
+      const r = await fetch("/api/artist?" + params,{signal:job.signal});
+      if(!r.ok) throw Error();
+      const data = await r.json();
+      if(job.signal.aborted) return;
+      const images:Artwork[] = Array.isArray(data) ? data : data.images;
+      const merged = cursor ? [...works] : [];
+      const seen = new Set(merged.map(w => artworkId(w.image)));
+      const projects = new Set(merged.map(w => w.link.split("/").filter(Boolean).pop()));
+      for(const [index,work] of images.entries()){
+        const id=artworkId(work.image);
+        if(seen.has(id) || (channel==="projects" && projects.has(work.link.split("/").pop()))) continue;
+        seen.add(id);
+        merged.push({...work,index,query,page,source:channel});
+      }
+      setWorks(merged);
+      setNext(channel==="feed" ? 1 : data.more ? page+1 : 0);
+      if(cursor && merged.length===works.length && data.more)
+        setHint("These projects are already shown. Try the next page.");
+      else if(!merged.length) setHint("No previews found. Try another source.");
     } catch {
-      if (!job.signal.aborted)
-        setHint("Portfolio previews are unavailable. Try the links below.");
+      if(!job.signal.aborted) {
+        setNext(channel==="feed" ? 1 : page);
+        setHint(cursor ? "Older projects unavailable. You can retry below." : "Portfolio previews are unavailable. Try another source.");
+      }
+    } finally {
+      if(!job.signal.aborted) setLoading(false);
     }
   }
-  async function add(work: Artwork, index: number) {
-    if (adding >= 0 || e.busy) return;
+  async function add(work: Result, index: number) {
+    if (adding >= 0 || loading || e.busy) return;
     const board = e.board.id,
       page = e.pid;
     const job = (request.current = new AbortController());
     setAdding(index);
     try {
       const params = new URLSearchParams({
-        artist: current.handle,
-        work: String(index),
+        artist: work.query,
+        source: work.source,
+        page: String(work.page),
+        work: String(work.index),
         expected: work.image,
       });
       const r = await fetch("/api/artist?" + params, { signal: job.signal });
       if (!r.ok) throw Error();
-      const blob = await r.blob();
+      const file = await referenceFile(await r.blob());
       if (
         job.signal.aborted ||
         e.board.id !== board ||
@@ -76,11 +133,6 @@ export function ArtistSearch({ e }: { e: Editor }) {
         e.busy
       )
         return;
-      const file = new File(
-        [blob],
-        current.handle + "." + blob.type.split("/")[1],
-        { type: blob.type },
-      );
       await e.importFiles([file], e.center, {
         title: work.title,
         source: work.link,
@@ -125,6 +177,16 @@ export function ArtistSearch({ e }: { e: Editor }) {
           aria-label="Artist name or handle"
           disabled={adding >= 0}
         />
+        {name && name===input && (
+          <button type="button" aria-label="Favorite artist" aria-pressed={saved.includes(name)}
+            onClick={()=>{
+              const values=saved.includes(name)?saved.filter(x=>x!==name):[name,...saved];
+              setSaved(values);
+              try{localStorage.setItem(savedKey,JSON.stringify(values))}catch{setHint("Favorites are available for this session only.")}
+            }}>
+            <Star fill={saved.includes(name)?"currentColor":"none"} />
+          </button>
+        )}
         <button
           aria-label="Find artwork"
           disabled={!input.trim() || adding >= 0}
@@ -132,14 +194,29 @@ export function ArtistSearch({ e }: { e: Editor }) {
           <Search />
         </button>
       </form>
+      <div className={s.tools}>
+        <select aria-label="Image source" value={source} disabled={adding>=0} onChange={ev=>{
+          const value=ev.target.value as Source;
+          setSource(value);
+          if(input.trim() || name) void search(input.trim() || name,value);
+        }}>
+          <option value="feed">ArtStation</option>
+          <option value="commons">Wikimedia Commons</option>
+        </select>
+        {!!works.length && <select aria-label="Sort loaded images" value={oldest?"old":"new"} onChange={ev=>{setOldest(ev.target.value==="old");setLimit(24)}}>
+          <option value="new">Newest first</option><option value="old">Oldest first</option>
+        </select>}
+      </div>
+      {!!saved.length && <div className={s.examples} aria-label="Favorites">
+        {saved.map(x=><button key={x} onClick={()=>void search(x)}>{x}</button>)}
+      </div>}
       {!name && (
         <>
           <p>
-            Search an ArtStation handle for recent projects, or use Google
-            Images for a wider search.
+            Search by name, @handle or ArtStation profile URL. Canvas copies are up to 200 px wide.
           </p>
           <div className={s.examples}>
-            {["GUWEIZ", "SamDoesArts", "WLOP"].map((x) => (
+            {["GUWEIZ", "SamDoesArts", "WLOP"].filter(x=>!saved.includes(x)).map((x) => (
               <button key={x} onClick={() => void search(x)}>
                 {x}
               </button>
@@ -149,7 +226,8 @@ export function ArtistSearch({ e }: { e: Editor }) {
       )}
       {name && (
         <>
-          <p role="status">{hint}</p>
+          {!!works.length && <input className={s.filter} placeholder="Filter loaded titles" aria-label="Filter loaded titles" value={filter} onChange={ev=>{setFilter(ev.target.value);setLimit(24)}} />}
+          <p role="status">{loading ? "Loading images…" : hint || (source==="commons"?"Commons matches":"@"+current.handle) + " · " + matches.length + " of " + works.length + " loaded"}</p>
           <div className={s.links}>
             <a href={current.google} target="_blank" rel="noreferrer">
               Google Images <ArrowUpRight />
@@ -167,7 +245,7 @@ export function ArtistSearch({ e }: { e: Editor }) {
       )}
       {works.length > 0 && (
         <div className={s.gallery}>
-          {works.map((work, i) => (
+          {matches.slice(0,limit).map((work) => (
             <figure key={work.image}>
               <a href={work.link} target="_blank" rel="noreferrer">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -175,21 +253,34 @@ export function ArtistSearch({ e }: { e: Editor }) {
                   loading="lazy"
                   referrerPolicy="no-referrer"
                   alt={work.title}
-                  src={work.image}
+                  decoding="async"
+                  src={work.thumb || smallPreview(work.image)}
+                  onError={ev=>{
+                    const img=ev.currentTarget;
+                    if(img.src!==work.image && !img.dataset.retry){
+                      img.dataset.retry="1";
+                      img.src=work.image;
+                    }
+                  }}
                 />
                 <span>{work.title}</span>
               </a>
               <button
                 aria-label={"Add " + work.title + " to canvas"}
-                disabled={adding >= 0}
-                onClick={() => void add(work, i)}
+                disabled={adding >= 0 || loading}
+                title="Save a copy up to 200 px wide"
+                onClick={() => void add(work, works.indexOf(work))}
               >
-                {adding === i ? "…" : <Plus />}
+                {adding >= 0 && works[adding] === work ? "…" : <Plus />}
               </button>
             </figure>
           ))}
         </div>
       )}
+      {(localMore || next>0) && <button ref={sentinel} className={s.more} disabled={loading||adding>=0}
+        onClick={()=>localMore ? setLimit(n=>n+24) : void search(name,source,next)}>
+        {localMore || source==="commons" ? "Load more" : "Look for older projects"}
+      </button>}
       {e.trail.length > 0 && (
         <details>
           <summary>Previously saved references ({e.trail.length})</summary>
