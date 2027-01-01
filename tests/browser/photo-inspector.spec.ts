@@ -277,3 +277,37 @@ test("inspect full photo, zoom, escape and double click without changing the boa
   await expect(viewer).toHaveCount(0);
   expect(await readPhoto(page)).toEqual(before);
 });
+
+test("right-click copies the underlying photo without selection or full view", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await selectedPhoto(page);
+  const point = await page.evaluate(() => {
+    const e = window.paperboard, photo = e.selected[0], r = e.top.getBoundingClientRect();
+    e.select([]);
+    return {
+      x: r.left + (photo.x + photo.w / 2) * e.cam.zoom + e.cam.x,
+      y: r.top + (photo.y + photo.h / 2) * e.cam.zoom + e.cam.y,
+      id: photo.asset
+    };
+  });
+  await page.evaluate(() => navigator.clipboard.writeText("reset"));
+  await page.mouse.click(point.x, point.y, {button:"right"});
+  await page.getByRole("button", {name:"Copy image", exact:true}).click();
+  await expect(page.getByText("Image copied", {exact:true})).toBeVisible();
+  const pixels = await page.evaluate(async () => {
+    const [item] = await navigator.clipboard.read();
+    const bitmap = await createImageBitmap(await item.getType("image/png"));
+    const c = document.createElement("canvas").getContext("2d")!;
+    c.drawImage(bitmap,0,0,12,12);
+    bitmap.close();
+    return new Set(c.getImageData(0,0,12,12).data).size;
+  });
+  expect(pixels).toBeGreaterThan(12);
+  await page.mouse.move(point.x+100, point.y+80);
+  await page.keyboard.press("Control+v");
+  await expect.poll(()=>page.evaluate(()=>window.paperboard.shapes.length)).toBe(2);
+  expect((await readPhoto(page)).asset).toBe(point.id);
+  await page.mouse.click(point.x,point.y,{button:"right"});
+  await page.getByRole("group",{name:"Image actions"}).getByText("Full view").click();
+  await expect(page.getByRole("dialog",{name:"Full image"})).toBeVisible();
+});
