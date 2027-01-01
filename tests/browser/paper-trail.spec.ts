@@ -217,5 +217,16 @@ test("gallery layout checks",async({page:p})=>{
   await expect(panel.locator("figure")).toHaveCount(8);
   await shot("desktop");
   await p.setViewportSize({width:360,height:720});
+  await expect(p.getByLabel("Workspace sidebar")).toBeHidden();
+  await panel.getByLabel("Add Tropical Rain to canvas").first().click({trial:true});
   await shot("phone");
+  await p.evaluate(()=>window.paperboard.pref({theme:"Dark"}));
+  await shot("dark");
+});
+test("live ArtStation landscape import",async({page:p})=>{
+  const panel=await open(p);
+  await panel.getByRole("button",{name:"Landscape",exact:true}).click();
+  const add=panel.getByRole("button",{name:/Add .*Tropical_Rain/}).first();
+  await add.click({timeout:15000});
+  await expect.poll(()=>p.evaluate(()=>window.paperboard.shapes.at(-1)?.reference?.source),{timeout:20000}).toBe("https://www.artstation.com/artwork/EOBAN");
 });

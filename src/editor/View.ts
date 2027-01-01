@@ -493,7 +493,7 @@ export class View extends Document {
     this.abort?.abort();
     super.cancelBatch();
   }
-  async importFiles(files: File[], point = this.pointer || this.center, credit?: {title:string;source:string}, gallery = false) {
+  async importFiles(files: File[], point = this.pointer || this.center, credit?: {title:string;source:string}, { keepGalleryOpen = false } = {}) {
     if (!files.length || !this.ready) return;
     if (this.busy) this.cancelBatch();
     const token = ++this.batch,
@@ -503,7 +503,7 @@ export class View extends Document {
       rows: Shape[] = [],
       created: string[] = [];
     this.busy = files.length;
-    if (gallery) {
+    if (keepGalleryOpen) {
       this.select([]);
       this.ui.setState({tool:"select",showStyles:false});
     } else this.tool("select");
@@ -565,7 +565,7 @@ export class View extends Document {
       created.length = 0;
       for (const s of rows)
         if (s.photo?.animate) this.arrivals.set(s.id, performance.now());
-      if (gallery) return true;
+      if (keepGalleryOpen) return true;
     } catch (err) {
       if (token === this.batch)
         this.message((err as Error).message + " Try importing again.");

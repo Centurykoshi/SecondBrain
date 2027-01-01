@@ -77,3 +77,5 @@
  .panel .gallery figure>a+button{height:38px;min-width:38px}
 }
 @media(max-height:520px){.dock{position:static}}
+.gallery a[data-missing]::before{content:"Preview unavailable";display:grid;place-items:center;aspect-ratio:4/3;background:var(--flat);color:var(--muted);border-radius:8px;font-size:12px}
+.panel form button:last-child:enabled {background:var(--accent-ink);color:var(--paper)}

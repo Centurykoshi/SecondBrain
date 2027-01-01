@@ -68,13 +68,21 @@ export function ArtistSearch({ e }: { e: Editor }) {
   const selected =
     e.selected.length === 1 ? e.selected[0].reference : undefined;
   useEffect(() => {
+    // Switching to a narrow window turns the workspace rail into an overlay.
+    const narrow = matchMedia("(max-width: 819px)");
+    function revealPanel() {
+      if (narrow.matches && e.state.sidebar) e.ui.setState({ sidebar: false });
+    }
+    revealPanel();
+    narrow.addEventListener("change", revealPanel);
     field.current?.focus();
     return () => {
+      narrow.removeEventListener("change", revealPanel);
       request.current?.abort();
       importing.current?.abort();
       drag.current?.abort();
     };
-  }, []);
+  }, [e]);
   useEffect(() => {
     const button = sentinel.current;
     if (!button || loading || adding >= 0 || (!localMore && (!matches.length || filter || oldest || hint))) return;
@@ -192,11 +200,11 @@ export function ArtistSearch({ e }: { e: Editor }) {
       const inserted = await e.importFiles([file], point, {
         title: work.title,
         source: work.link,
-      }, true);
+      }, { keepGalleryOpen: true });
       if (!inserted) throw Error();
       if (!job.signal.aborted) {
         setPlaced(work.image);
-        if (e.w < 840) e.menu("");
+        if (e.w < 1052) e.menu("");
       }
     } catch {
       if (!job.signal.aborted)
@@ -369,7 +377,10 @@ export function ArtistSearch({ e }: { e: Editor }) {
                     } else if (img.dataset.retry!=="full" && img.src!==work.image) {
                       img.dataset.retry="full";
                       img.src=work.image;
-                    } else img.hidden=true;
+                    } else {
+                      img.hidden=true;
+                      img.parentElement?.setAttribute("data-missing", "true");
+                    }
                   }}
                 />
                 <span title={work.title}>{work.title}{work.author && <small>{work.author}</small>}</span>
