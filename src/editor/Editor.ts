@@ -97,6 +97,26 @@ export function drawingCursor(tool: Tool) {
 export class Editor extends View {
   cloud?: Cloud;
   private clipboardToken = "";
+  photoMenu?: { x: number; y: number; photo: Shape };
+  async copyPhoto(photo: Shape, token = uid()) {
+    if (!photo.asset) return;
+    if (typeof navigator.clipboard?.write !== "function" || typeof ClipboardItem === "undefined") {
+      this.message("Clipboard unavailable. Open Full view and copy the image there.");
+      return;
+    }
+    this.clipboard = [photo];
+    this.clipboardToken = token;
+    try {
+      const file = this.repo.get(photo.asset).then(asset => {
+        if (!asset) throw Error("Missing photo");
+        return asset.file;
+      });
+      await copyImage(file, token);
+      if (this.clipboardToken === token) this.message("Image copied");
+    } catch {
+      this.message("Could not copy. Check clipboard permissions or copy from Full view.");
+    }
+  }
   previewAsset = "";
   viewPhoto(asset: string) {
     this.previewAsset = asset;
@@ -244,6 +264,16 @@ export class Editor extends View {
     top.addEventListener("pointerup", this.up, opt);
     top.addEventListener("lostpointercapture", this.cancelPointer, opt);
     top.addEventListener("pointercancel", this.cancelPointer, opt);
+    // Browser Copy image targets the transparent input canvas. Use the
+    // photograph hit at this point, independent of the current selection.
+    top.addEventListener("contextmenu", (ev) => {
+      if (!this.ready || this.walking || this.state.edit) return;
+      const photo = this.index.pick(world(this.cam, this.xy(ev)), 4 / this.cam.zoom);
+      if (photo?.kind !== "image" || !photo.asset) return;
+      ev.preventDefault();
+      this.photoMenu = { x: ev.clientX, y: ev.clientY, photo };
+      this.ui.setState({ popup: "photoMenu", showStyles: false, version: this.state.version + 1 });
+    }, opt);
     top.addEventListener(
       "dblclick",
       (ev) => {
@@ -395,15 +425,7 @@ export class Editor extends View {
       );
       const photo = this.clipboard.length === 1 ? this.clipboard[0] : undefined;
       if (photo?.kind === "image" && photo.asset) {
-        if (typeof navigator.clipboard?.write === "function" && typeof ClipboardItem !== "undefined") {
-          const file = this.repo.get(photo.asset).then(asset => {
-            if (!asset) throw Error("Missing photo");
-            return asset.file;
-          });
-          void copyImage(file, token).catch(() => {
-            this.message("Photo copied within Second Brain only. Check clipboard permissions.");
-          });
-        } else this.message("Photo copied within Second Brain only.");
+        void this.copyPhoto(photo, token);
       }
       if (ev.type === "cut") this.remove();
     };

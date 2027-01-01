@@ -277,3 +277,85 @@ test("inspect full photo, zoom, escape and double click without changing the boa
   await expect(viewer).toHaveCount(0);
   expect(await readPhoto(page)).toEqual(before);
 });
+
+test("right-click copies the underlying photo without selection or full view", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await selectedPhoto(page);
+  const point = await page.evaluate(() => {
+    const e = window.paperboard, photo = e.selected[0], r = e.top.getBoundingClientRect();
+    e.select([]);
+    return {
+      x: r.left + (photo.x + photo.w / 2) * e.cam.zoom + e.cam.x,
+      y: r.top + (photo.y + photo.h / 2) * e.cam.zoom + e.cam.y,
+      id: photo.asset
+    };
+  });
+  await page.evaluate(() => navigator.clipboard.writeText("reset"));
+  await page.mouse.click(point.x, point.y, {button:"right"});
+  await page.getByRole("button", {name:"Copy image", exact:true}).click();
+  await expect(page.getByText("Image copied", {exact:true})).toBeVisible();
+  const pixels = await page.evaluate(async () => {
+    const [item] = await navigator.clipboard.read();
+    const bitmap = await createImageBitmap(await item.getType("image/png"));
+    const c = document.createElement("canvas").getContext("2d")!;
+    c.drawImage(bitmap,0,0,12,12);
+    bitmap.close();
+    return new Set(c.getImageData(0,0,12,12).data).size;
+  });
+  expect(pixels).toBeGreaterThan(12);
+  await page.mouse.move(point.x+100, point.y+80);
+  await page.keyboard.press("Control+v");
+  await expect.poll(()=>page.evaluate(()=>window.paperboard.shapes.length)).toBe(2);
+  expect((await readPhoto(page)).asset).toBe(point.id);
+  await page.mouse.click(point.x,point.y,{button:"right"});
+  await page.getByRole("group",{name:"Image actions"}).getByText("Full view").click();
+  await expect(page.getByRole("dialog",{name:"Full image"})).toBeVisible();
+});
+
+test("pasting a right-clicked selection into a different site sends the photograph, not the handles", async ({page,context})=>{
+  await context.grantPermissions(["clipboard-read","clipboard-write"]);
+  await selectedPhoto(page);
+  const origin = await page.evaluate(async () => {
+    const e=window.paperboard, s=e.selected[0], rect=e.top.getBoundingClientRect();
+    const asset=await e.repo.get(s.asset!);
+    const bitmap=await createImageBitmap(asset!.file);
+    const c=document.createElement("canvas").getContext("2d")!;
+    c.drawImage(bitmap,0,0,16,16);
+    const pixels=Array.from(c.getImageData(0,0,16,16).data);
+    bitmap.close();
+    return {x:rect.left+(s.x+s.w/2)*e.cam.zoom+e.cam.x,
+      y:rect.top+(s.y+s.h/2)*e.cam.zoom+e.cam.y, w:asset!.w,h:asset!.h,pixels};
+  });
+  await page.mouse.click(origin.x,origin.y,{button:"right"});
+  await page.getByRole("button",{name:"Copy image",exact:true}).click();
+  await expect(page.getByText("Image copied",{exact:true})).toBeVisible();
+  const target=await context.newPage();
+  await target.route("https://paste.example/**",r=>r.fulfill({
+    contentType:"text/html",body:'<div contenteditable="true">Paste here</div><output></output>'
+  }));
+  await target.goto("https://paste.example/");
+  await target.evaluate(()=>{
+    document.addEventListener("paste",async event=>{
+      event.preventDefault();
+      const image=event.clipboardData?.files[0];
+      if(!image)return;
+      const bitmap=await createImageBitmap(image);
+      const c=document.createElement("canvas").getContext("2d")!;
+      c.drawImage(bitmap,0,0,16,16);
+      document.querySelector("output")!.textContent=JSON.stringify({
+        w:bitmap.width,h:bitmap.height,type:image.type,
+        pixels:Array.from(c.getImageData(0,0,16,16).data)
+      });
+      bitmap.close();
+    });
+  });
+  await target.getByText("Paste here").click();
+  await target.keyboard.press("Control+v");
+  const result=target.locator("output");
+  await expect(result).not.toBeEmpty();
+  const pasted=JSON.parse((await result.textContent())!);
+  expect([pasted.w,pasted.h,pasted.type]).toEqual([origin.w,origin.h,"image/png"]);
+  const difference=origin.pixels.reduce((sum,value,i)=>sum+Math.abs(value-pasted.pixels[i]),0);
+  expect(difference/origin.pixels.length).toBeLessThan(2);
+  await target.close();
+});

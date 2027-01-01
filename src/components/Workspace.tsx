@@ -7,6 +7,8 @@ import { useLayoutEffect, useState, useRef } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { useStore } from "zustand";
 import {
+  Copy,
+  Maximize2,
   PanelLeft,
   CloudCheck,
   CloudOff,
@@ -363,7 +365,24 @@ export default function Workspace({
               >
                 ?
               </button>
-              {popup === "photoView" ? (
+              {popup === "photoMenu" && e.photoMenu ? (
+                <div className={s.photoMenu} data-popup="" role="group" aria-label="Image actions"
+                  style={{
+                    left: Math.max(6, Math.min(e.photoMenu.x, window.innerWidth - 200)),
+                    top: Math.max(6, Math.min(e.photoMenu.y, window.innerHeight - 110)),
+                  }}>
+                  <button onClick={() => {
+                    const photo = e.photoMenu?.photo;
+                    e.menu("");
+                    e.top.focus({preventScroll:true});
+                    if (photo) void e.copyPhoto(photo);
+                  }}><Copy/>Copy image</button>
+                  <button onClick={() => {
+                    const id = e.photoMenu?.photo.asset;
+                    if (id) e.viewPhoto(id);
+                  }}><Maximize2/>Full view</button>
+                </div>
+              ) : popup === "photoView" ? (
                 <PhotoViewer e={e} asset={e.previewAsset} />
               ) : popup === "palette" ? (
                 <CommandPalette e={e} />

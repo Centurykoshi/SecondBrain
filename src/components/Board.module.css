@@ -2136,3 +2136,16 @@
 .board[data-monoline-menus] .sidebar .files .fileLine[data-active="true"] button:first-child {
   color: color-mix(in srgb, var(--accent-ink) 80%, var(--ink));
 }
+
+.photoMenu {
+  position: fixed;
+  width: min(190px, calc(100vw - 12px));
+  padding: 5px;
+  background: var(--paper);
+  color: var(--ink);
+  border-radius: 11px;
+  box-shadow: var(--shadow), 0 8px 24px #0002;
+  z-index: 15;
+}
+.board .photoMenu button { width: 100%; justify-content: flex-start; height: 42px; padding-inline: 12px; gap: 10px; }
+.board .photoMenu svg { width: 17px; height: 17px; color: var(--muted); }
