@@ -164,7 +164,7 @@ test("photo, persistence, archive in fresh profile and local requests", async ({
   ).toEqual([false, "None", 3.8]);
   await btn(p, "Share").click();
   const wait = p.waitForEvent("download");
-  await btn(p, "Editable backup").click();
+  await btn(p, "Save whiteboard").click();
   const file = await (await wait).path();
   const fresh = await browser.newPage();
   await ready(fresh);
