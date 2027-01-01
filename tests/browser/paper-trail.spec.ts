@@ -108,6 +108,7 @@ test("gallery scrolls beyond 48 and retains feed indexes after filtering",async 
   await expect(p.locator("aside figure")).toHaveCount(48);
   await more.scrollIntoViewIfNeeded();
   await expect(p.locator("aside figure")).toHaveCount(72);
+  await p.getByLabel("Show filters").click();
   await p.getByLabel("Filter loaded titles").fill("Piece 73");
   const request=p.waitForRequest(r=>r.url().includes("work="));
   await p.getByLabel("Add Piece 73 to canvas").click();
@@ -170,6 +171,34 @@ test("opens on artwork, loads another topic page and switches to a handle",async
   await field.press("Enter");
   await expect(panel.getByRole("button",{name:"Artists",exact:true})).toHaveAttribute("aria-pressed","true");
   await expect.poll(()=>calls.includes("wlop/projects/1")).toBe(true);
+});
+
+test("landscape imports while more results load, with retry and attribution",async({page:p})=>{
+  const link="https://www.artstation.com/artwork/EOBAN";
+  const image="https://cdna.artstation.com/p/assets/images/images/004/129/344/20161201111646/large/rain.jpg";
+  let tries=0;
+  await p.route("https://cdna.artstation.com/**",r=>r.fulfill({path:"tests/fixtures/flower.jpg",contentType:"image/jpeg"}));
+  await p.route("**/api/artist?*",async r=>{
+    const params=new URL(r.request().url()).searchParams;
+    if(params.has("work")){
+      if(!tries++)return r.fulfill({status:502});
+      return r.fulfill({path:"tests/fixtures/flower.jpg",contentType:"image/jpeg"});
+    }
+    if(params.get("page")==="2")return;
+    return r.fulfill({json:{images:[{title:"Rain",image,link}],more:true}});
+  });
+  const panel=await open(p);
+  const second=p.waitForRequest(r=>r.url().includes("page=2"));
+  await panel.getByRole("button",{name:"Landscape",exact:true}).click();
+  await second;
+  await panel.getByLabel("Add Rain to canvas").click();
+  await panel.getByText("Import failed · Retry").click();
+  await expect.poll(()=>p.evaluate(()=>window.paperboard.shapes.at(-1)?.reference?.source)).toBe(link);
+  await expect(panel.getByText("Added to canvas")).toBeVisible();
+  await panel.getByLabel("Show large previews").click();
+  await expect(panel.getByLabel("Show grid")).toBeVisible();
+  await panel.getByLabel("Clear search").click();
+  await expect(panel.getByText("Explore artwork")).toBeVisible();
 });
 
 test("gallery layout checks",async({page:p})=>{

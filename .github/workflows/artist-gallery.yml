@@ -16,21 +16,6 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - name: Compare public ArtStation image sizes
-        run: |
-          node --input-type=module <<'JS'
-          const image="https://cdna.artstation.com/p/assets/images/images/004/129/344/20161201111646/large/wadim-kashin-tropical-rain-final.jpg?1480612607"
-          for (const u of [image,image.replace('/large/','/medium/'),image.replace('/20161201111646/','/'),image.replace('/large/','/small/'),"https://www.artstation.com/projects/EOBAN.json","https://www.artstation.com/api/v2/search/projects.json?query=landscape&page=1&per_page=24"]) {
-            try {
-              const r=await fetch(u,{signal:AbortSignal.timeout(5000),headers:{"User-Agent":"SecondBrainGallery/1.0 (https://secondbraindump.vercel.app/)"}})
-              console.log("Probe",u,r.status,r.headers.get("content-type"),r.headers.get("content-length"))
-              if(r.ok&&u.includes('.json')){
-                const data=await r.json()
-                console.log("Probe",data.assets?.slice(0,2).map(a=>a.image_url)||Object.keys(data.data[0]).filter(k=>/cover|image/.test(k)).join(','))
-              }
-            }catch{}
-          }
-          JS
       - run: npm ci
       - run: npx eslint src/components/ArtistSearch.tsx src/server/artistFeed.ts src/app/api/artist/route.ts
       - run: npx vitest run tests/unit/artist-search.test.ts tests/unit/paper.test.ts tests/unit/paper-trail.test.ts

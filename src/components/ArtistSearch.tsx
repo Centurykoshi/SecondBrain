@@ -1,11 +1,15 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowUpRight, Star, Plus, Search, X, Images } from "lucide-react";
+import { ArrowUpRight, Star, Plus, Search, X, Images, ArrowRight, SlidersHorizontal, LayoutGrid, Rows2, Mountain, Sparkles, Castle, Orbit, UserRound, Building2, LoaderCircle, Check } from "lucide-react";
 import type { Editor } from "../editor/Editor";
-import { artistSearch, artworkId, smallPreview, type Artwork } from "../features/artistSearch";
+import { artistSearch, artworkId, fullAssetPath, smallPreview, type Artwork } from "../features/artistSearch";
 import s from "./ArtistSearch.module.css";
 
 type Source = "feed" | "projects" | "topics";
 type Result = Artwork & { source: Source; page: number; index: number; query: string };
+const subjects = [
+  ["Landscape", Mountain], ["Character design", UserRound], ["Genshin Impact", Sparkles],
+  ["Cyberpunk", Building2], ["Fantasy", Castle], ["Sci-fi", Orbit],
+] as const;
 const savedKey = "artist-search.favorites.v1";
 function favorites(): string[] {
   try {
@@ -34,6 +38,11 @@ export function ArtistSearch({ e }: { e: Editor }) {
   const [hint, setHint] = useState("");
   const [adding, setAdding] = useState(-1);
   const request = useRef<AbortController | null>(null);
+  const importing = useRef<AbortController | null>(null);
+  const [filters, setFilters] = useState(false);
+  const [wide, setWide] = useState(false);
+  const [failed, setFailed] = useState("");
+  const [placed, setPlaced] = useState("");
   const drag = useRef<AbortController | null>(null);
   const field = useRef<HTMLInputElement>(null);
   const current = artistSearch(name);
@@ -62,6 +71,7 @@ export function ArtistSearch({ e }: { e: Editor }) {
     field.current?.focus();
     return () => {
       request.current?.abort();
+      importing.current?.abort();
       drag.current?.abort();
     };
   }, []);
@@ -90,7 +100,10 @@ export function ArtistSearch({ e }: { e: Editor }) {
       setName(value);
       setSource(provider);
       setWorks([]);
+      setFilters(false);
       setFilter("");
+      setFailed("");
+      setPlaced("");
       setLimit(24);
       setOldest(false);
     }
@@ -147,10 +160,12 @@ export function ArtistSearch({ e }: { e: Editor }) {
     }
   }
   async function add(work: Result, index: number, point = e.center) {
-    if (adding >= 0 || loading || e.busy) return;
+    if (importing.current || e.busy || e.walking || !e.ready) return;
     const board = e.board.id,
       page = e.pid;
-    const job = (request.current = new AbortController());
+    const job = (importing.current = new AbortController());
+    setFailed("");
+    setPlaced("");
     setAdding(index);
     try {
       const params = new URLSearchParams({
@@ -174,16 +189,20 @@ export function ArtistSearch({ e }: { e: Editor }) {
         e.busy
       )
         return;
-      await e.importFiles([file], point, {
+      const inserted = await e.importFiles([file], point, {
         title: work.title,
         source: work.link,
-      });
+      }, true);
+      if (!inserted) throw Error();
+      if (!job.signal.aborted) {
+        setPlaced(work.image);
+        if (e.w < 840) e.menu("");
+      }
     } catch {
       if (!job.signal.aborted)
-        setHint(
-          "Could not import this image. Open its source to check availability.",
-        );
+        setFailed(work.image);
     } finally {
+      importing.current = null;
       if (!job.signal.aborted) setAdding(-1);
     }
   }
@@ -201,9 +220,14 @@ export function ArtistSearch({ e }: { e: Editor }) {
       <div className={s.dock}>
       <header>
         <h2><Images aria-hidden/>ArtStation</h2>
+        <div className={s.actions}>
+        {name && <button aria-label="Clear search" disabled={adding>=0} onClick={()=>{
+          request.current?.abort(); setName(""); setInput(""); setWorks([]); setNext(0); setHint(""); setLoading(false); panel.current?.scrollTo(0,0); field.current?.focus();
+        }}>Clear</button>}
         <button aria-label="Close artist search" onClick={() => e.menu("")}>
           <X />
         </button>
+        </div>
       </header>
       <div className={s.tabs} role="group" aria-label="Search mode">
         <button aria-pressed={topic} disabled={adding>=0} onClick={()=>switchMode("topics")}>Artwork</button>
@@ -215,12 +239,13 @@ export function ArtistSearch({ e }: { e: Editor }) {
           void search(input);
         }}
       >
+        <Search aria-hidden/>
         <input
           ref={field}
           value={input}
           maxLength={100}
           onChange={(ev) => setInput(ev.target.value)}
-          placeholder={topic ? "Search games, characters, styles…" : "Artist name or @handle"}
+          placeholder={topic ? "Search any subject or style" : "Artist name or @handle"}
           aria-label={topic ? "Search artwork" : "Artist name or handle"}
           disabled={adding >= 0}
         />
@@ -238,7 +263,7 @@ export function ArtistSearch({ e }: { e: Editor }) {
           aria-label="Find artwork"
           disabled={!input.trim() || adding >= 0}
         >
-          <Search />
+          <ArrowRight />
         </button>
       </form>
       </div>
@@ -255,9 +280,9 @@ export function ArtistSearch({ e }: { e: Editor }) {
           </>}
           {topic && <>
             <p className={s.label}>Explore artwork</p>
-            <div className={s.examples}>
-              {["Genshin Impact","Character design","Cyberpunk","Fantasy landscapes","Portrait study"].map(x =>
-                <button key={x} onClick={() => void search(x,"topics")}>{x}</button>)}
+            <div className={s.subjects}>
+              {subjects.map(([x,Icon]) =>
+                <button key={x} onClick={() => void search(x,"topics")}><Icon aria-hidden/>{x}</button>)}
             </div>
           </>}
           <p className={s.label}>Artist portfolios</p>
@@ -265,16 +290,22 @@ export function ArtistSearch({ e }: { e: Editor }) {
             {["GUWEIZ","SamDoesArts","WLOP"].filter(x=>!saved.includes(x)).map(x =>
               <button key={x} onClick={() => void search(x,"feed")}>{x}</button>)}
           </div>
-          <p className={s.empty}>Drag artwork to the canvas or use <Plus aria-label="plus"/> to place it in the center.</p>
+          <p className={s.empty}>Drag to place an image, or use <Plus aria-label="plus"/> to add it at the center.</p>
         </>
       )}
       {name && (
         <>
           <div className={s.links}>
             <p role="status">{loading ? "Loading artwork…" : hint || (filter ? matches.length + " of " : "") + works.length + (topic ? " artworks" : " images by @" + current.handle)}</p>
+            <div className={s.actions}>
             <a href={destination} target="_blank" rel="noreferrer">Open ArtStation <ArrowUpRight /></a>
+            {!!works.length && <>
+            <button aria-label="Show filters" title="Filter results" aria-expanded={filters} onClick={()=>{setFilters(!filters); if(filters){setFilter("");setOldest(false)}}}><SlidersHorizontal/></button>
+            <button aria-label={wide?"Show grid":"Show large previews"} title={wide?"Grid":"Large previews"} onClick={()=>setWide(!wide)}>{wide?<LayoutGrid/>:<Rows2/>}</button>
+            </>}
+            </div>
           </div>
-          {!!works.length && <div className={s.tools}>
+          {!!works.length && <div hidden={!filters && !filter} className={s.tools}>
             <input className={s.filter} placeholder={topic ? "Filter loaded titles or artists" : "Filter loaded titles"} aria-label="Filter loaded titles" value={filter} onChange={ev=>{setFilter(ev.target.value);setLimit(24)}} />
             {!topic && <select aria-label="Sort loaded images" value={oldest?"old":"new"} onChange={ev=>{setOldest(ev.target.value==="old");setLimit(24)}}>
               <option value="new">Newest first</option><option value="old">Oldest first</option>
@@ -282,19 +313,22 @@ export function ArtistSearch({ e }: { e: Editor }) {
           </div>}
         </>
       )}
-      {selected?.source && (
+      {selected?.source && !name && (
         <a href={selected.source} target="_blank" rel="noreferrer">
           Selected artwork source <ArrowUpRight />
         </a>
       )}
+      {loading && !works.length && <div className={s.skeleton} aria-hidden>{[1,2,3,4].map(i=><div key={i}/>)}</div>}
+      {!loading && name && !works.length && <button className={s.more} onClick={()=>void search(name)}>Try again</button>}
+      {!!filter && !matches.length && <p>No titles match. <button onClick={()=>setFilter("")}>Clear filter</button></p>}
       {works.length > 0 && (
-        <div className={s.gallery}>
+        <div className={s.gallery} data-wide={wide}>
           {matches.slice(0,limit).map((work) => (
             <figure key={work.image}>
               <a href={work.link} target="_blank" rel="noreferrer"
                 draggable
                 onDragStart={ev => {
-                  if (loading || adding >= 0 || e.busy || e.walking) {
+                  if (adding >= 0 || e.busy || e.walking) {
                     ev.preventDefault();
                     return;
                   }
@@ -326,25 +360,30 @@ export function ArtistSearch({ e }: { e: Editor }) {
                   referrerPolicy="no-referrer"
                   alt={work.title}
                   decoding="async"
-                  src={work.thumb || smallPreview(work.image)}
+                  src={topic ? smallPreview(fullAssetPath(work.image)) : work.thumb || smallPreview(work.image)}
                   onError={ev=>{
                     const img=ev.currentTarget;
-                    if(img.src!==work.image && !img.dataset.retry){
-                      img.dataset.retry="1";
+                    if (!img.dataset.retry && work.thumb && img.src!==work.thumb) {
+                      img.dataset.retry="thumb";
+                      img.src=work.thumb;
+                    } else if (img.dataset.retry!=="full" && img.src!==work.image) {
+                      img.dataset.retry="full";
                       img.src=work.image;
-                    }
+                    } else img.hidden=true;
                   }}
                 />
                 <span title={work.title}>{work.title}{work.author && <small>{work.author}</small>}</span>
               </a>
               <button
                 aria-label={"Add " + work.title + " to canvas"}
-                disabled={adding >= 0 || loading}
+                disabled={adding >= 0 || !!e.busy}
                 title="Add high-quality reference to the center"
                 onClick={() => void add(work, works.indexOf(work))}
               >
-                {adding >= 0 && works[adding] === work ? "…" : <Plus />}
+                {adding >= 0 && works[adding] === work ? <LoaderCircle className={s.spin}/> : placed===work.image ? <Check/> : <Plus />}
               </button>
+              {failed===work.image && <button className={s.retry} onClick={()=>void add(work,works.indexOf(work))}>Import failed · Retry</button>}
+              {placed===work.image && <small role="status">Added to canvas</small>}
             </figure>
           ))}
         </div>
