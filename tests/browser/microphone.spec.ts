@@ -36,10 +36,31 @@ test("microphone preferences persist on a phone", async ({page:p})=>{
   await p.getByRole("button",{name:"Microphone",exact:true}).click();
   await expect(p.getByLabel("Single-click existing text or notes")).not.toBeChecked();
   await p.getByLabel("Show live words when available").uncheck();
-  await p.getByLabel("Pause after silence").selectOption("15");
+  await p.getByRole("radio",{name:"15 seconds"}).check();
   await p.reload();await p.waitForFunction(()=>window.paperboard?.ready);
   await p.evaluate(()=>window.paperboard.menu("settings"));
   await p.getByRole("button",{name:"Microphone",exact:true}).click();
   await expect(p.getByLabel("Show live words when available")).not.toBeChecked();
-  await expect(p.getByLabel("Pause after silence")).toHaveValue("15");
+  await expect(p.getByRole("radio",{name:"15 seconds"})).toBeChecked();
+});
+
+test("input picker supports keyboard, device names and dismissal", async ({page:p})=>{
+  await p.addInitScript(()=>Object.defineProperty(navigator.mediaDevices,"enumerateDevices",{value:async()=>[
+    {kind:"audioinput",deviceId:"usb",label:"USB studio microphone with a long name"},
+    {kind:"audioinput",deviceId:"desk",label:"Desk mic"}
+  ]}));
+  await p.goto("/?profile");await p.waitForFunction(()=>window.paperboard?.ready);
+  await p.evaluate(()=>window.paperboard.menu("settings"));
+  await p.getByRole("button",{name:"Microphone",exact:true}).click();
+  await p.getByRole("button",{name:"System default"}).click();
+  await expect(p.getByRole("option",{name:"Desk mic"})).toBeVisible();
+  await p.keyboard.press("End");await p.keyboard.press("Enter");
+  const picked=p.getByRole("button",{name:"Desk mic"});
+  await expect(picked).toHaveAttribute("aria-expanded","false");
+  await picked.click();
+  await expect(p.getByRole("option",{name:"Desk mic"})).toHaveAttribute("aria-selected","true");
+  await p.keyboard.press("Escape");
+  await expect(picked).toBeFocused();
+  await p.getByRole("button",{name:"Reset microphone preferences"}).click();
+  await expect(p.getByRole("button",{name:"System default"})).toBeVisible();
 });
