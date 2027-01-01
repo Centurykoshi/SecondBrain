@@ -171,3 +171,22 @@ test("opens on artwork, loads another topic page and switches to a handle",async
   await expect(panel.getByRole("button",{name:"Artists",exact:true})).toHaveAttribute("aria-pressed","true");
   await expect.poll(()=>calls.includes("wlop/projects/1")).toBe(true);
 });
+
+test("gallery layout checks",async({page:p})=>{
+  await p.route("https://cdna.artstation.com/**",r=>r.fulfill({path:"tests/fixtures/flower.jpg",contentType:"image/jpeg"}));
+  await p.route("**/api/artist?*",r=>r.fulfill({json:{images:Array.from({length:8},(_,i)=>({image:"https://cdna.artstation.com/p/assets/images/images/"+i+"/large/art.jpg",title:["Tropical Rain","Valley of the hidden mountains"][i%2],author:"Landscape artist",link:"https://www.artstation.com/artwork/abc"})),more:false}}));
+  const panel=await open(p);
+  async function shot(label:string){
+    await p.evaluate(()=>document.fonts.ready);
+    const img=await panel.screenshot({type:"jpeg",quality:57});
+    for(const row of img.toString("base64").match(/.{1,3000}/g)!)console.log("layout-"+label+" "+row);
+    expect(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+  }
+  await shot("empty");
+  await panel.getByLabel("Search artwork").fill("landscape");
+  await panel.getByLabel("Search artwork").press("Enter");
+  await expect(panel.locator("figure")).toHaveCount(8);
+  await shot("desktop");
+  await p.setViewportSize({width:360,height:720});
+  await shot("phone");
+});
