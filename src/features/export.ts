@@ -111,9 +111,7 @@ export async function renderExport(
     pool.forEach((i) => i.close());
   }
 }
-export async function copyImage(b: Blob) {
-  if (!navigator.clipboard?.write)
-    throw Error("Clipboard unavailable. Use Download instead.");
+async function asPng(b: Blob) {
   if (b.type !== "image/png") {
     const img = await createImageBitmap(b);
     const c = document.createElement("canvas");
@@ -123,5 +121,28 @@ export async function copyImage(b: Blob) {
     img.close();
     b = await blob(c);
   }
-  await navigator.clipboard.write([new ClipboardItem({ "image/png": b })]);
+  return b;
+}
+
+// Give rich-text destinations a real image too. Keep the marker local to this
+// copy so a different tab cannot accidentally paste its own previous selection.
+async function imageHtml(file: Blob, token: string) {
+  const url = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+  return new Blob(['<img data-paperboard-local="' + token + '" src="' + url + '" alt="Photo">'],
+    { type: "text/html" });
+}
+
+export async function copyImage(source: Blob | Promise<Blob>, token?: string) {
+  if (!navigator.clipboard?.write || typeof ClipboardItem === "undefined")
+    throw Error("Clipboard unavailable. Use Download instead.");
+  // Start the write under user activation, even when IndexedDB is still reading.
+  const file = Promise.resolve(source);
+  const formats: Record<string, Promise<Blob>> = { "image/png": file.then(asPng) };
+  if (token) formats["text/html"] = file.then(b => imageHtml(b, token));
+  await navigator.clipboard.write([new ClipboardItem(formats)]);
 }

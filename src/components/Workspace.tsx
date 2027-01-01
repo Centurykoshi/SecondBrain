@@ -1,5 +1,6 @@
 "use client";
 import type { Account } from "../storage/cloud";
+import { PhotoViewer } from "./PhotoViewer";
 import { Voice } from "./Voice";
 import { AccountPanel } from "./AccountPanel";
 import { useLayoutEffect, useState, useRef } from "react";
@@ -362,7 +363,9 @@ export default function Workspace({
               >
                 ?
               </button>
-              {popup === "palette" ? (
+              {popup === "photoView" ? (
+                <PhotoViewer e={e} asset={e.previewAsset} />
+              ) : popup === "palette" ? (
                 <CommandPalette e={e} />
               ) : (
                 <Panels e={e} />
